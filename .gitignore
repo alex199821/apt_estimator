@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+cache/
+
+# Listing texts, photos and pages copied from myhome.ge / ss.ge hold sellers' phone numbers and emails: never publish.
+# Only the tables below, which hold no contact details, are kept.
+data/*
+!data/street_levels.json
+!data/street_names.json
+!data/street_peers.json
+!data/building_names.json
+!data/first_floor_facts.json
+!data/photo_levels.json

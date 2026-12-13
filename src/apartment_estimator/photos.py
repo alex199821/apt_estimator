@@ -1,0 +1,456 @@
+"""The apartment's renovation level, decided from its photos alone.
+
+Listing text and the site's condition field are often wrong ("newly renovated" for a 13-year-old renovation,
+"current renovation" when only walls and ceiling are left), so the level comes from what the photos show.
+The model gets only the photos: no description, no site label, no price.
+
+The levels (asked for on 9 Dec 2026) go from 1, a ruined flat, to 6, premium, plus the frame stages of new
+buildings. estimate.RENOVATION_USD_M2 says what each is worth.
+"""
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+import json
+from pathlib import Path
+import threading
+from typing import Literal
+
+import httpx
+from langsmith import tracing_context
+from pydantic import BaseModel, Field
+
+MAX_PHOTOS = 12  # listings put the best rooms first; 12 covers the flat without sending 30 pictures
+
+LEVELS = {
+    "ruined": "1. Ruined: needs structural repair. Cracked or collapsing walls, damaged ceilings or roof, "
+              "serious water damage, unsafe.",
+    "needs_full_renovation": "2. Needs full renovation: worn out. Broken or rotten floors, peeling walls and "
+                             "ceilings, very old wiring, plumbing and bathroom; not pleasant to live in as it is.",
+    "old_livable": "3. Old but livable: an old (Soviet or 2000s) renovation, worn and dated: old parquet or "
+                   "linoleum, wallpaper, old tiles and kitchen. You could move in, but it needs updating.",
+    "standard": "4. Standard: an ordinary renovation, not modern, a bit dated or plain or 'ugly', but clean, "
+                "in good order and fine to live in.",
+    "modern": "5. Modern: a recent, modern renovation in good condition: even walls, new floors, modern "
+              "kitchen and bathroom, nothing worn.",
+    "premium": "6. Premium: a high-end or designer renovation: expensive materials, custom furniture and "
+               "lighting, designer bathroom and kitchen.",
+    "in_progress": "Renovation in progress: clearly not finished. Some rooms with bare plaster, screed or "
+                   "unfinished ceilings, tools and materials lying around.",
+    "white_frame": "White or green frame (a new building): plastered walls and screed floors, no finished "
+                   "floors, no kitchen, no finished bathroom; maybe windows, wiring and pipes.",
+    "black_frame": "Black frame (a new building): bare concrete or brick, no plaster, no screed.",
+    "unclear": "Unclear: the photos show no interior of this apartment (only the building, renders, plans or "
+               "the view).",
+}
+
+PROMPT = ("These are the photos of one apartment for sale in Tbilisi. Decide its renovation level from the "
+          "photos only. Choose exactly one:\n\n" + "\n".join(f"- {k}: {v}" for k, v in LEVELS.items()) + """
+
+Judge the rooms, not the building, the entrance or the view. If rooms differ, go by the main rooms
+(living room, kitchen, bedrooms) and the bathroom. Nearly finished counts as finished: if the floors, walls,
+ceilings, doors and bathroom tiles are done and only light fittings, sanitary ware, kitchen cabinets, skirting or
+furniture are missing, judge the finished renovation (standard or modern), not in_progress. Developer renders and furniture catalogue pictures are not
+the apartment: ignore them. Between two levels, choose the lower one unless the photos clearly show the higher.""")
+
+
+# For comparables the question is what level the flat is being sold at: its asking price follows that, not a
+# snapshot of the rooms. Tested on 9 Dec 2026: the room-state prompt (PROMPT) called nearly finished flats "in
+# progress" and staged white-frame listings "white frame", which sellers price as finished; the site's own
+# labels sorted prices better. This prompt starts from the seller's label and refines it.
+COMPARABLE_PROMPT = ("These are the photos of one apartment for sale in Tbilisi. The seller lists it as: "
+                     "{site_label}.\n\nDecide the renovation level the apartment is being sold at. Choose "
+                     "exactly one:\n\n" + "\n".join(f"- {k}: {v}" for k, v in LEVELS.items()) + """
+
+How to decide:
+- Start from the seller's label. Change to another kind of level (finished vs. frame vs. in progress) only if
+  the photos clearly contradict it in most rooms. A seller's "newly renovated" flat that is plainly a worn
+  Soviet interior is old_livable; one with bare concrete everywhere is a frame.
+- Within the seller's kind, use the photos to be precise: a finished flat is premium, modern, standard,
+  old_livable, needs_full_renovation or ruined; a frame flat is white_frame or black_frame.
+- Nearly finished counts as finished: if floors, walls, ceilings and the bathroom are done and only kitchen
+  cabinets, light fittings, skirting or furniture are missing, judge the finished renovation (standard or
+  modern), not in_progress.
+- Construction clutter does not change the level: protective sheeting, dust, boxes or tools in an otherwise
+  finished flat.
+- Use in_progress only when large parts are clearly unfinished (bare walls or ceilings in several rooms).
+- Developer renders, show flats and catalogue pictures are not this apartment: if they are all there is,
+  answer unclear.""")
+
+
+class Assessment(BaseModel):
+    level: Literal[tuple(LEVELS)]
+    confidence: Literal["high", "medium", "low"]
+    interior_photos: int = Field(description="How many photos show the apartment's own interior")
+    reason: str = Field(description="One short sentence: what in the photos decided it")
+    description: str = Field(description="2-3 sentences describing the interior as the photos show it: floors, "
+                                         "walls and ceilings, kitchen, bathroom, windows and doors, furniture, and "
+                                         "how old the renovation looks")
+
+
+
+# A first floor is priced by what kind it is (the user, 11 Dec 2026): in a Soviet block a minus, onto a dark Italian
+# yard a big minus, with its own garden, terrace or yard neutral or even a plus. The listing text says some of it
+# (scripts/measure_first_floor.py); the photos show what sellers leave out, darkness above all.
+FIRST_FLOOR_PROMPT = ("These are the photos of one FIRST-FLOOR apartment for sale in Tbilisi. Look at every photo, "
+                      "including the views out of the windows, the building and any yard, and answer from what the "
+                      "photos show. Developer renders are not this apartment. Say unclear when the photos do not show it.")
+
+
+class FirstFloorView(BaseModel):
+    private_outdoor: Literal["yes", "no", "unclear"] = Field(
+        description="Does the flat have its OWN garden, lawn, yard, patio or terrace that only it uses: a door from "
+                    "the flat straight onto it, a fenced or walled private area? A shared building yard or an ordinary "
+                    "balcony is no.")
+    italian_yard: Literal["yes", "no", "unclear"] = Field(
+        description="Is it a traditional Tbilisi Italian-yard building: an old house around a shared inner courtyard, "
+                    "usually with wooden or iron galleries along it and shared outside stairs?")
+    light: Literal["dark", "normal", "bright", "unclear"] = Field(
+        description="Daylight in the main rooms: dark (little daylight, lamps on in daytime, windows onto a wall, a "
+                    "narrow yard or a building close by, bars on the windows), normal, or bright")
+    windows_face: Literal["street", "inner yard", "own garden or greenery", "wall or close building", "unclear"]
+    # Signs of a low-quality ground floor (the user, 11 Dec 2026), measured in estimate.FIRST_FLOOR_KINDS
+    window_size: Literal["small", "normal", "large", "unclear"] = Field(
+        "unclear", description="the main rooms' windows, against a typical flat")
+    window_bars: Literal["yes", "no", "unclear"] = Field("unclear", description="security bars or grilles on the windows")
+    ceiling: Literal["low", "normal", "high", "unclear"] = "unclear"
+    finish: Literal["low", "average", "high", "unclear"] = Field(
+        "unclear", description="quality of the finishes and fittings, whatever their age: cheap and worn = low, neat "
+                               "and ordinary = average, expensive materials and careful work = high")
+    entrance: Literal["worn", "ordinary", "smart", "unclear"] = Field(
+        "unclear", description="the building's entrance, stairs or common areas, if shown")
+    evidence: str = Field(description="One or two sentences: what in the photos shows the above")
+
+
+def assess_first_floor(photo_urls, model, max_photos=16):
+    """What kind of first floor the photos show: a FirstFloorView, or None without photos."""
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_download, u), list(photo_urls)[:max_photos]) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": FIRST_FLOOR_PROMPT}] + \
+              [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    return model.with_structured_output(FirstFloorView).invoke([{"role": "user", "content": content}])
+
+
+WINDOWS_PROMPT = ("These are the photos of one FIRST-FLOOR apartment for sale in Tbilisi, in a newer building. Go photo by "
+                  "photo and look at each room's window. A small or high window is a short strip near the ceiling, or "
+                  "one whose sill is at chest height or above, so you cannot look out normally; an ordinary window "
+                  "starts at about waist height; a large one reaches close to the floor. Count rooms, not photos: the "
+                  "same room can be shown twice. Ignore bathrooms, storerooms and the building's lobby.")
+
+
+class Windows(BaseModel):
+    rooms_small_or_high: int = Field(description="living rooms and bedrooms whose window is small or high")
+    rooms_ordinary: int
+    rooms_large: int
+    evidence: str
+
+
+def assess_windows(photo_urls, model, max_photos=14):
+    """A first floor's windows room by room (Windows; see estimate.mostly_small_windows), or None without photos."""
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_download, u), list(photo_urls)[:max_photos]) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": WINDOWS_PROMPT}] + [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    return model.with_structured_output(Windows).invoke([{"role": "user", "content": content}])
+
+
+IMAGE_TYPES = {".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+
+def _download(url):
+    """A photo as a data URL, from the web or from a saved file (data/photos, see scripts/download_photos.py)."""
+    if not str(url).startswith(("http://", "https://")):
+        path = Path(url)
+        return f"data:{IMAGE_TYPES.get(path.suffix.lower(), 'image/jpeg')};base64,{base64.b64encode(path.read_bytes()).decode()}"
+    r = httpx.get(url, timeout=20, follow_redirects=True)
+    r.raise_for_status()
+    kind = r.headers.get("content-type", "image/jpeg").split(";")[0]
+    return f"data:{kind};base64,{base64.b64encode(r.content).decode()}"
+
+
+def _try(f, x):
+    try:
+        return f(x)
+    except Exception:
+        return None
+
+
+def thumbnail(url):
+    """myhome.ge's smaller copy of a photo (770 px wide instead of 1748): a third of the bytes and tokens."""
+    if "tnet.ge" in url and url.endswith(".webp") and not url.endswith("_thumb.webp"):
+        return url[:-5] + "_thumb.webp"
+    return url
+
+
+def assess_condition(photo_urls, model, max_photos=MAX_PHOTOS, small=False, prompt=None):
+    """The renovation level from the photos: an Assessment, or None without photos.
+    small: use myhome.ge's thumbnails (cheaper; used for comparables). prompt: instead of PROMPT."""
+    urls = [thumbnail(u) if small else u for u in list(photo_urls)[:max_photos]]
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_download, u), urls) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": prompt or PROMPT}] + \
+              [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    out = model.with_structured_output(Assessment, include_raw=True).invoke([{"role": "user", "content": content}])
+    _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+           getattr(out["raw"], "usage_metadata", None) or {})
+    if out.get("parsing_error") or not out.get("parsed"):
+        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
+    return out["parsed"]
+
+
+# The building's era and class (11 Dec 2026, moved here from scripts/photo_era.py). myhome's "new building" covers
+# everything from the 1990s to today. Measured on 590 market listings (scripts/measure_building_class.py), against
+# the same neighbourhood, condition and size band: 2000-2012 -8.5% (50; 95% -13 to -4), with economy class -12%
+# (18), other classes -7% (32); 2013-2019 and 2020+ about 0; economy class built later -6% (51). The test flats
+# judged 2000-2012 were priced +4.6% too high (11 flats; apt_077 +42%, apt_026 +16%).
+ERAS = ["before 2000", "2000-2012", "2013-2019", "2020 or later", "unclear"]
+ERA_PROMPT = ("These are the photos of one apartment for sale in Tbilisi, in a building the site calls 'new' (built "
+              "after the Soviet era). Judge the BUILDING, not the flat's renovation: when was it built and what class "
+              "is it? Use the facade, windows, balconies, entrance, staircase, lift, and the views out of the windows. "
+              "Say unclear when the photos do not show enough. Ignore any text, prices or documents in the photos.")
+
+
+class Era(BaseModel):
+    era: Literal[tuple(ERAS)] = Field(
+        description="When the BUILDING was built, judged from the building itself: facade, windows and frames, "
+                    "balcony railings, entrance, staircase and lift, gas pipes or meters on the facade, the "
+                    "neighbouring buildings seen from the windows. Not from the flat's renovation.")
+    building_class: Literal["economy", "comfort", "business", "premium", "unclear"] = Field(
+        description="The building's class: economy (plain block, basic shared spaces), comfort (ordinary modern "
+                    "building), business (quality facade, lobby, landscaped yard), premium (high-end materials, "
+                    "concierge, designed lobby)")
+    building_shown: bool = Field(description="Whether any photo shows the building's exterior, entrance or staircase")
+    evidence: str = Field(description="One or two sentences: what in the photos shows the era and class")
+
+
+def assess_era(photo_urls, model, max_photos=40, small=True):
+    """The building's era and class from the photos (an Era), or None without photos. small: thumbnails."""
+    urls = [thumbnail(u) if small else u for u in list(photo_urls)[:max_photos]]
+    with ThreadPoolExecutor(8) as pool:
+        images = [x for x in pool.map(lambda u: _try(_download, u), urls) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": ERA_PROMPT}] + [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    out = model.with_structured_output(Era, include_raw=True).invoke([{"role": "user", "content": content}])
+    _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+           getattr(out["raw"], "usage_metadata", None) or {})
+    if out.get("parsing_error") or not out.get("parsed"):
+        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
+    return out["parsed"]
+
+
+# Photo checks in this run by model: calls and tokens, so a run can report what it cost
+USAGE = {}
+_usage_lock = threading.Lock()
+
+
+def _count(model_name, usage):
+    with _usage_lock:
+        u = USAGE.setdefault(str(model_name).split("/")[-1], {"calls": 0, "input_tokens": 0, "output_tokens": 0})
+        u["calls"] += 1
+        u["input_tokens"] += usage.get("input_tokens", 0)
+        u["output_tokens"] += usage.get("output_tokens", 0)
+
+
+# Comparables (off by default, see tools.CHECK_COMPARABLE_PHOTOS): a cheaper model (Flash Lite) writes each
+# comparable's description and level from its photos,
+# on myhome.ge's thumbnails, fewer photos, and a cache on disk so a listing is
+# checked once (comparables repeat between estimates). Checked on 9 Dec 2026 on the 73 blind apartments:
+# Flash Lite on 8 thumbnails gave the same level as Flash on 12 full photos for 84%, within one step for 96%.
+COMPARABLE_MODEL = "google_genai:gemini-3.5-flash-lite"
+COMPARABLE_PHOTOS = 8
+CACHE = Path(__file__).resolve().parents[2] / "data" / "photo_levels.json"
+# The test apartments' own levels, by blind key (scripts/blind_test.py): decided once from the saved photos and
+# reused, so an apartment's estimate no longer moves between runs because the model saw its photos differently
+# (6 of 68 levels flipped between two runs on 9-10 Dec 2026).
+SUBJECT_CACHE = CACHE.with_name("photo_levels_subjects.json")
+PARALLEL_CHECKS = threading.Semaphore(16)  # photo checks in flight at once, for the whole program
+
+
+class LevelCache:
+    """key -> {"level", "confidence", "reason", "description", "model", "checked"}, in a JSON file: listing ids
+    in data/photo_levels.json (comparables), blind keys in data/photo_levels_subjects.json (test apartments)."""
+
+    def __init__(self, path=CACHE):
+        self.path, self.lock = path, threading.Lock()
+        self.data = json.loads(path.read_text()) if path.exists() else {}
+
+    def get(self, listing_id):
+        return self.data.get(str(listing_id))
+
+    def put(self, listing_id, assessment, model_name):
+        with self.lock:
+            self.data[str(listing_id)] = {"level": assessment.level, "confidence": assessment.confidence,
+                                          "reason": assessment.reason, "description": assessment.description,
+                                          "model": model_name.split(":")[-1], "checked": date.today().isoformat()}
+
+    def save(self):
+        with self.lock:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=0))
+            tmp.replace(self.path)
+
+
+def label_comparables(listings, model, cache):
+    """Set listing["photo_level"] on each listing from its photos (cache first). Returns how many were
+    newly checked. A listing whose photos cannot be read keeps its site label."""
+    todo = [x for x in listings if not cache.get(x["id"])]
+
+    def check(listing):
+        urls = [i.get("large") for i in listing.get("images") or [] if isinstance(i, dict) and i.get("large")]
+        # Not traced: thousands of calls with 8 photos each overwhelm LangSmith (14 MB uploads failed on
+        # 9 Dec 2026). The result is kept in the cache and in the estimate's comparables table instead.
+        with PARALLEL_CHECKS, tracing_context(enabled=False):
+            try:
+                seen = assess_condition(urls, model, max_photos=COMPARABLE_PHOTOS, small=True)
+            except Exception:
+                return 0
+        if seen:
+            cache.put(listing["id"], seen, COMPARABLE_MODEL)
+            return 1
+        return 0
+
+    with ThreadPoolExecutor(8) as pool:
+        checked = sum(pool.map(check, todo))
+    if checked:
+        cache.save()
+    for x in listings:
+        hit = cache.get(x["id"])
+        if hit:
+            x["photo_description"] = hit.get("description")
+            if hit["level"] != "unclear":
+                x["photo_level"] = hit["level"]
+    return checked
+
+
+# Building eras: the flat's own (majority of three checks on its photos and its reposts' photos: one check called
+# apt_077 "2013-2019" once and "2000-2012" six times) and its comparables' (one cheap check on thumbnails, only for
+# flats in older buildings, cached by listing ID in data/photo_eras.json).
+ERA_CACHE = CACHE.with_name("photo_eras.json")
+ERA_VOTES = 3
+
+
+def subject_era(photo_urls, model, votes=ERA_VOTES):
+    """{"era", "building_class", "building_shown", "evidence", "votes"}: the majority of `votes` checks on full-size
+    photos (on thumbnails the gas meters and railings that date apt_077 are lost: it came out "2013-2019"), or None."""
+    from collections import Counter
+    import contextvars
+    # Each check runs in the caller's context, so in a traced run the votes are part of the flat's trace instead of
+    # three traces of their own (a thread does not inherit the context by itself)
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda ctx: ctx.run(_try, lambda u: assess_era(u, model, small=False), photo_urls),
+                                    contexts) if x]
+    if not seen:
+        return None
+    era = Counter(x.era for x in seen).most_common(1)[0][0]
+    same = [x for x in seen if x.era == era]
+    cls = Counter(x.building_class for x in same).most_common(1)[0][0]
+    pick = next(x for x in same if x.building_class == cls)
+    return {"era": era, "building_class": cls, "building_shown": any(x.building_shown for x in same),
+            "evidence": pick.evidence, "votes": [f"{x.era}/{x.building_class}" for x in seen]}
+
+
+# A poor-quality new building (the user, 12 Dec 2026): "if a new building is bad it can cost as much as Soviet
+# Chekhuri projects - we could figure that out only with building photos"; "the pricing should be between Soviet and
+# good proper new buildings; this type was built mostly pre 2016, mostly 2000-2012". apt_077 (+45%, Bagebi, Tskneti
+# Highway) is one: mismatched colours and balconies on the block opposite, and its own wall looks the same. The era
+# check calls it an ordinary 2013-2019 comfort building. Such a flat is priced halfway to old buildings
+# (tools.poor_build_factor). Only a majority of three checks on full-size photos counts.
+BUILD_PROMPT = ("These are the photos of one apartment for sale in Tbilisi, in a building the site calls 'new' (built "
+                "after the Soviet era). Judge the BUILDING's construction quality, not the flat's renovation. Many "
+                "buildings put up cheaply, mostly in 2000-2012 and almost none after 2016, sell well below proper new "
+                "buildings. A photo taken from the flat's own balcony or window along a wall that runs beside it (with "
+                "the flat's own railing, gas meter, window or satellite dish in view) shows this building's facade: "
+                "count it. When that wall stands next to another block that looks the same (the same plaster, pipes, "
+                "window bars or railings), the two are the same type of building, often one complex: judge the building "
+                "from that block's facade as well. A neighbouring block that looks different says nothing about this "
+                "building. Answer poor only when the photos show the building's exterior, entrance or staircase and "
+                "they show at least two of: balconies and windows that differ from flat to flat because each owner "
+                "glazed, enclosed, painted or barred their own; bare concrete, patchy, stained or crumbling plaster, or "
+                "a facade never finished; a bare or unfinished concrete staircase or entrance with no lobby; makeshift "
+                "additions or rusty welded railings. A plain but finished and uniform facade is ordinary, not poor, "
+                "and so is a building that looks built after 2016. When unsure, answer ordinary. Ignore any text, "
+                "prices or documents in the photos.")
+
+
+class BuildQuality(BaseModel):
+    quality: Literal["poor", "ordinary_or_better", "not_shown"] = Field(
+        description="poor: a cheaply built post-Soviet building (see the signs); ordinary_or_better: any other "
+                    "building; not_shown: no photo shows the building's exterior, entrance or staircase")
+    evidence: str = Field(description="One or two sentences: what in the photos shows it")
+
+
+def assess_build_quality(photo_urls, model, max_photos=40):
+    """The building's construction quality from full-size photos (a BuildQuality), or None without photos."""
+    urls = list(photo_urls)[:max_photos]
+    with ThreadPoolExecutor(8) as pool:
+        images = [x for x in pool.map(lambda u: _try(_download, u), urls) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": BUILD_PROMPT}] + [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    out = model.with_structured_output(BuildQuality, include_raw=True).invoke([{"role": "user", "content": content}])
+    _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+           getattr(out["raw"], "usage_metadata", None) or {})
+    if out.get("parsing_error") or not out.get("parsed"):
+        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
+    return out["parsed"]
+
+
+def subject_build_quality(photo_urls, model, votes=ERA_VOTES):
+    """{"poor": bool, "votes", "evidence"}: poor only when most of `votes` checks say so, or None."""
+    import contextvars
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda ctx: ctx.run(_try, lambda u: assess_build_quality(u, model), photo_urls),
+                                    contexts) if x]
+    if not seen:
+        return None
+    poor = [x for x in seen if x.quality == "poor"]
+    pick = poor[0] if len(poor) * 2 > votes else next((x for x in seen if x.quality != "poor"), seen[0])
+    return {"poor": len(poor) * 2 > votes, "votes": [x.quality for x in seen], "evidence": pick.evidence}
+
+
+class EraCache(LevelCache):
+    """listing id -> {"era", "building_class", "building_shown", "checked"} (data/photo_eras.json)."""
+
+    def __init__(self, path=ERA_CACHE):
+        super().__init__(path)
+
+    def put(self, listing_id, era, model_name):
+        with self.lock:
+            self.data[str(listing_id)] = {"era": era.era, "building_class": era.building_class,
+                                          "building_shown": era.building_shown,
+                                          "model": model_name.split(":")[-1], "checked": date.today().isoformat()}
+
+
+def label_comparable_eras(listings, model, cache):
+    """Set listing["era"] and listing["building_class"] from each listing's photos (cache first). Returns how many
+    were newly checked."""
+    todo = [x for x in listings if not cache.get(x["id"])]
+
+    def check(listing):
+        urls = [i.get("large") for i in listing.get("images") or [] if isinstance(i, dict) and i.get("large")]
+        with PARALLEL_CHECKS, tracing_context(enabled=False):
+            try:
+                seen = assess_era(urls, model, max_photos=COMPARABLE_PHOTOS, small=True)
+            except Exception:
+                return 0
+        if seen:
+            cache.put(listing["id"], seen, COMPARABLE_MODEL)
+            return 1
+        return 0
+
+    with ThreadPoolExecutor(8) as pool:
+        checked = sum(pool.map(check, todo))
+    if checked:
+        cache.save()
+    for x in listings:
+        hit = cache.get(x["id"])
+        if hit:
+            x["era"], x["building_class"] = hit["era"], hit["building_class"]
+    return checked

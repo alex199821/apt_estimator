@@ -1,0 +1,381 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from functools import lru_cache
+import json
+import re
+from pathlib import Path
+from statistics import StatisticsError
+
+from langchain.tools import tool
+
+from apartment_estimator import myhome
+from apartment_estimator.model import get_model
+from apartment_estimator import appraiser, complexes, photos, street_peers, streets
+from apartment_estimator.photos import assess_condition
+from apartment_estimator import estimate as E
+from apartment_estimator.estimate import (kind_factor, text_first_floor_kind, ATTIC_FACTOR, BANK_BAND, HALF_BASEMENT_FACTOR, OLD_ERAS, RENOVATION_USD_M2, Subject,
+                                          estimate, why_not_comparable)
+
+BUILDING = {1: "old building", 2: "new building", 3: "under construction"}
+CONDITION_NAMES = {1: "newly renovated", 2: "old renovated", 3: "renovation in progress", 4: "repairing",
+                   5: "white frame", 6: "black frame", 7: "green frame"}
+
+
+@lru_cache
+def first_floor_facts():
+    """What each first-floor listing's text says (scripts/measure_first_floor.py), by listing ID."""
+    path = Path(__file__).resolve().parents[2] / "data" / "first_floor_facts.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def label_first_floors(listings):
+    """Mark the first floors whose text calls them a half-basement or an Italian yard (from the saved reading)."""
+    facts = first_floor_facts()
+    for x in listings:
+        if x.get("floor") == 1:
+            x["first_floor_kind"] = text_first_floor_kind(facts.get(str(x.get("id"))))
+
+
+@lru_cache  # one client per run: its cache keeps listing pages already read
+def client():
+    return myhome.Client()
+
+
+@lru_cache
+def vision_model():
+    return get_model(timeout=90)
+
+
+# The AI appraiser (appraiser.py): picks the comparables most like the flat and adjusts them; its figure is blended
+# with the comparables' median. Runs when the caller gives the flat's brief (appraiser_brief).
+APPRAISER = True
+
+
+@lru_cache
+def appraiser_model():
+    return get_model(timeout=240, temperature=0)
+
+
+def apply_appraiser(result, found):
+    """Blend the appraiser's figure into the result, as measured: the quote's level (median x street or complex
+    factor) and the appraiser's level, in logs, weight appraiser.BLEND_WEIGHT. Every money figure moves with it."""
+    old = result["asking_level_usd_m2"]
+    new = appraiser.blended_level(old, found["usd_m2"])
+    k = new / old
+    result["appraiser"] = {**found, "level_before": old, "factor": round(k, 4)}
+    return rescale(result, k)
+
+
+def rescale(result, k):
+    """Multiply the quote's level and every money figure by k."""
+    result["asking_level_usd_m2"] = round(result["asking_level_usd_m2"] * k)
+    for key in ("bank_appraisal",):
+        result[key] = round(result[key] * k, -3)
+    result["bank_appraisal_range"] = [round(result["bank_appraisal"] * (1 - BANK_BAND), -2),
+                                      round(result["bank_appraisal"] * (1 + BANK_BAND), -2)]
+    for key in ("likely_sale", "liquidation"):
+        result[key] = [round(x * k, -3) for x in result[key]]
+    return result
+
+
+def poor_build_factor(listings, subject, result):
+    """A poor-quality new building (from its photos, mostly built 2000-2012) sells between Soviet blocks and proper
+    new buildings (the user, 12 Dec 2026): the factor that moves the quote halfway, in logs, to the same flat priced
+    from old buildings. Never above 1; None when the old buildings give no price."""
+    try:
+        soviet = estimate([dict(x) for x in listings],
+                          replace(subject, building="old", building_era=None, building_class=None))
+    except StatisticsError:  # the few old flats there disagree too much to give a level
+        return None
+    if not soviet.get("ok"):
+        return None
+    return min(1.0, (soviet["asking_level_usd_m2"] / result["asking_level_usd_m2"]) ** 0.5)
+
+
+@lru_cache
+def comparable_model():
+    return get_model(name=photos.COMPARABLE_MODEL, timeout=60)
+
+
+@lru_cache
+def level_cache():
+    return photos.LevelCache()
+
+
+@lru_cache
+def era_cache():
+    return photos.EraCache()
+
+
+# Renovation level of each comparable from its photos (Flash Lite, cached). Off: the site's labels price
+# comparables as well. Blind test, 10 Dec 2026, same 65 apartments and comparables, median error: site labels
+# 8.7%, photo levels 9.5% (room-state prompt) and 8.5% (photos.COMPARABLE_PROMPT). Sellers price by the
+# label they give, so photos add little. The apartment being valued is still judged from its photos (Flash).
+CHECK_COMPARABLE_PHOTOS = False
+
+
+def photo_line(listing):
+    """The renovation level from the listing's photos, as a line for the AI to read."""
+    urls = [i.get("large") for i in listing.get("images") or [] if isinstance(i, dict) and i.get("large")]
+    try:
+        seen = assess_condition(urls, vision_model())
+    except Exception as e:
+        return f"renovation level from the photos: could not be read ({type(e).__name__})"
+    if not seen:
+        return "renovation level from the photos: no photos"
+    return f"renovation level from the photos: {seen.level} ({seen.confidence} confidence): {seen.reason}"
+
+
+# The AI calls this first when it gets a myhome.ge link: it reads the facts it needs for estimate_price.
+@tool
+def read_listing(link: str) -> str:
+    """Read a myhome.ge listing (a link or its ID) and return its facts: price, m2, floor, building type,
+    condition, neighbourhood and street IDs, the seller's description. Use it when the person sends a link."""
+    try:
+        s = client().listing(link)
+    except Exception as e:
+        return f"Could not read the listing: {e}"
+    usd = (s.get("price") or {}).get("2") or {}
+    years = {k: v for k, v in s.items() if "year" in k and v}
+    # Where the description contradicts the site's fields, the description wins (listing_facts.py)
+    from apartment_estimator import listing_facts
+    listed = {"neighbourhood": s.get("urban_name"), "area": s.get("area"), "floor": s.get("floor"),
+              "total_floors": s.get("total_floors"), "building": {1: "old", 2: "new"}.get(s.get("status_id")),
+              "rooms": s.get("room_type_id"), "bedrooms": s.get("bedroom_type_id")}
+    text = re.sub(r"<[^>]+>", " ", s.get("comment") or "")
+    try:
+        fixed, corrections = listing_facts.reconcile(listed, listing_facts.read([(s.get("id"), text)])[s.get("id")])
+    except Exception as e:
+        fixed, corrections = listed, []
+    urban = (fixed["neighbourhood"] or "").lower()
+    building = f"{fixed['building']} building" if fixed["building"] else BUILDING.get(s.get("status_id"), "unknown")
+    lines = [
+        f"listing_id: {s.get('id')}",
+        f"price: ${usd.get('price_total')} (${usd.get('price_square')}/m2)",
+        f"area: {fixed['area']} m2, rooms: {fixed['rooms']}, bedrooms: {fixed['bedrooms']}",
+        f"floor: {fixed['floor']}/{fixed['total_floors']}",
+        f"building: {building}",
+        f"condition (from the site, often wrong): {CONDITION_NAMES.get(s.get('condition_id'), 'not given')}",
+        photo_line(s),
+        f"neighbourhood: {fixed['neighbourhood']} (urban_id {myhome.URBAN_IDS.get(urban, s.get('urban_id'))}), "
+        f"district: {listing_facts.DISTRICT.get(urban, s.get('district_name')) if corrections else s.get('district_name')}",
+        *([f"corrected from the description (it wins over the site's fields; the facts above already use it): "
+           + "; ".join(corrections)] if corrections else []),
+        f"street_id: {s.get('street_id')}, address: {s.get('address')}",
+        *(f"{k}: {v}" for k, v in years.items()),
+        f"description: {(s.get('comment') or '').replace('<br />', ' ')[:1500]}",
+    ]
+    return "\n".join(lines)
+
+
+# The AI picks the apartment's facts; code finds the comparables and does every calculation.
+def save_owner_facts(urban_id, street_id, street, total_floors, build_year, legal_status, balcony, house_number=None):
+    """Each quote with facts from the owner dates a building: kept in data/owner_facts.jsonl, so the comparables'
+    buildings can be dated as quotes come in. Building facts only, nothing about the person."""
+    if not (build_year or legal_status or balcony is not None):
+        return
+    from datetime import date
+    path = Path(__file__).resolve().parents[2] / "data" / "owner_facts.jsonl"
+    with open(path, "a") as f:
+        f.write(json.dumps({"date": date.today().isoformat(), "urban_id": urban_id, "street_id": street_id,
+                            "street": street, "house_number": house_number, "total_floors": total_floors,
+                            "build_year": build_year,
+                            "legal_status": legal_status, "balcony": balcony}, ensure_ascii=False) + "\n")
+
+
+# The AI gets a short summary to write its answer from; the full result (every comparable, every excluded
+# listing and why) goes to the calling code as the artifact, so nothing is retyped by the AI.
+@tool(response_format="content_and_artifact")
+def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: int, building: str,
+                   condition: str, no_elevator: bool = False, rooms: int | None = None,
+                   bedrooms: int | None = None, street: str | None = None, street_id: int | None = None,
+                   complex_name: str | None = None, description_street: str | None = None,
+                   attic: bool = False, half_basement: bool = False, duplex: bool = False,
+                   exclusive_floor: bool = False, outdoor_m2: float | None = None, extension: bool = False,
+                   first_floor: str | None = None,
+                   photo_confidence: str | None = None, build_year: int | None = None,
+                   legal_status: str | None = None, balcony: bool | None = None, house_number: str | None = None,
+                   building_era: str | None = None, building_class: str | None = None,
+                   poor_build: bool = False, appraiser_brief: str | None = None, appraiser_photos: list[str] | None = None,
+                   exclude_listing_ids: list[int] | None = None) -> tuple[str, dict]:
+    """Estimate a Tbilisi apartment's price from live myhome.ge listings nearby.
+    neighbourhood: the urban_id from read_listing, or a name such as "Vake", "Nutsubidze plateau", "Chugureti".
+    building: "old" or "new". condition: "new" (renovated recently), "old" (lived-in or renovated years ago,
+    including a renovation done when the building opened years ago), "white" or "black" (frame).
+    no_elevator: true if the building has no lift. rooms and bedrooms: as read_listing gives them (rooms
+    includes the living room; 1 room is a studio); leave out if unknown. street: the street from the address
+    (e.g. "ა. იოსელიანის ქ." or "Abashidze Street"), for the street's price level against its neighbourhood.
+    complex_name: the residential complex's own name if the description or the owner names one (e.g. "Lisi
+    Veranda", "Axis Chavchavadze"), not the developer alone; leave out if none.
+    description_street: with a link, the street the description says the building is on (not a street it is
+    near or minutes from), as written; agents sometimes list a flat under a better-known street nearby, and the
+    description decides. Leave out if the description names no street.
+    attic: true only if the flat itself is an attic (mansard) floor, e.g. "attic-type apartment", sloped
+    ceilings; not for a flat that comes with extra attic space or a storage attic.
+    duplex: true if the flat has two or more levels joined inside. exclusive_floor: true only if the flat takes up
+    the whole floor of its building or has its own private lift; being called a penthouse is not enough.
+    outdoor_m2: the m2 of its own terrace, veranda and balconies, only when they are inside the given area.
+    extension: true only if part of its area was added later by an extension built onto the building.
+    half_basement: true only if the flat itself is partly below street level (half-basement, semi-basement,
+    "lower first floor"); not for a flat with a basement storeroom, nor for a raised ("high") first floor.
+    first_floor: on a first floor, what kind it is, from the description and photos: "italian_yard" (an old
+    courtyard house), "run_down_yard" (the same with two or more of the low-quality signs below), "dark" (little daylight: windows onto a wall, a narrow yard or a building close by),
+    "own_garden" (its own yard, garden or terrace), "low_quality" (an old building with two or more of: small
+    windows, bars, a low ceiling, cheap or worn finishes, a worn entrance; a new building with small windows), or
+    else the daylight the photos show, "bright" or "normal";
+    leave out when none of these is clear.
+    photo_confidence: the confidence the photo check gave for the renovation level (high, medium or low), or
+    "none" when the photos show no interior; leave out if the photos were not checked.
+    build_year, legal_status ("residential" or "commercial") and balcony (true/false): only as the owner or the
+    description states them, else leave out. Saved with the quote; commercial status lowers the confidence; no
+    balcony (balcony=false) lowers the price of a new-building flat above the first floor (x0.95).
+    house_number: the building's number on its street, as the owner gives it; saved with those facts.
+    building_era ("before 2000", "2000-2012", "2013-2019", "2020 or later") and building_class ("economy",
+    "comfort", "business", "premium"): a new building's, from the photos of the flat and its reposts
+    (photos.subject_era); leave out if not judged. An older or economy building is priced below the
+    neighbourhood's mix, and one from 2000-2012 or before is compared with comparables of its own era.
+    poor_build: true when a new building's photos show a poor-quality build (photos.subject_build_quality): the flat
+    is priced halfway between old (Soviet) buildings and new ones.
+    appraiser_brief: the flat as an appraiser should see it (facts, description, photo readings, what the research
+    found about the building), never its price: the AI appraiser then picks the comparables most like it and its
+    figure is blended in. appraiser_photos: the flat's photo links, to show it the photos too.
+    street_id and exclude_listing_ids: from read_listing, so the apartment's own listing (and its reposts) are
+    not used as comparables."""
+    if legal_status not in (None, "residential", "commercial"):
+        return "legal_status must be residential or commercial (or left out).", {}
+    if building not in ("old", "new") or condition not in RENOVATION_USD_M2:
+        return f"building must be old or new; condition one of: {', '.join(RENOVATION_USD_M2)}.", {}
+    try:
+        urban_id = int(neighbourhood)
+    except ValueError:
+        urban_id = myhome.URBAN_IDS.get(neighbourhood.strip().lower())
+        if urban_id is None:
+            return f"Unknown neighbourhood {neighbourhood!r}. Known: {', '.join(myhome.URBAN_IDS)}", {}
+    street_id = street_id or streets.street_id_for(urban_id, street)
+    moved = streets.stated_street(urban_id, street_id, street, description_street) if description_street else None
+    listed_urban = urban_id
+    if moved:  # the description's street, in the neighbourhood myhome files it under
+        urban_id, street_id = moved
+    # A complex in the directory is a new building (it holds only complexes named in new-building listings):
+    # apt_083 was listed as an old building, its description names the Archi Alley complex
+    made_new = building == "old" and bool(complex_name) and complexes.find(complex_name) is not None
+    if made_new:
+        building = "new"
+    subject = Subject(area=area, floor=floor, total_floors=total_floors, building=building,
+                      condition=condition, no_elevator=no_elevator, rooms=rooms, bedrooms=bedrooms,
+                      street_id=street_id, urban_id=urban_id,
+                      complex_name=complex_name, attic=attic, half_basement=half_basement,
+                      duplex=duplex, exclusive_floor=exclusive_floor, outdoor_m2=outdoor_m2, extension=extension,
+                      first_floor=first_floor if floor == 1 else None, photo_confidence=photo_confidence,
+                      build_year=build_year, legal_status=legal_status, balcony=balcony,
+                      house_number=str(house_number).strip() or None if house_number else None,
+                      building_era=building_era if building_era in photos.ERAS[:-1] else None,
+                      building_class=building_class if building_class in ("economy", "comfort", "business", "premium") else None,
+                      exclude_ids=set(exclude_listing_ids or []))
+    # The apartment's own listings, read so their reposts by other agents are recognised (not priced from)
+    def own(listing_id):
+        try:
+            return client().listing(listing_id)
+        except Exception:
+            return None  # deleted listing: its ID is still excluded
+    with ThreadPoolExecutor(4) as pool:
+        subject.own_listings += [x for x in pool.map(own, subject.exclude_ids) if x]
+    try:
+        # Each listing comes labelled with its condition by the search itself (one search per condition)
+        listings = client().search(urban_id, area * (1 - E.AREA_RANGE), area * (1 + E.AREA_RANGE))
+        label_first_floors(listings)
+        if E.ERA_SAME_MIN and subject.building == "new" and subject.building_era in OLD_ERAS:  # comparables' eras
+            photos.label_comparable_eras([x for x in listings if not why_not_comparable(x, subject)],
+                                         comparable_model(), era_cache())
+        if CHECK_COMPARABLE_PHOTOS:  # only listings that can be comparables: the rest never need a level
+            photos.label_comparables([x for x in listings if not why_not_comparable(x, subject)],
+                                     comparable_model(), level_cache())
+    except Exception as e:
+        return f"Could not read myhome.ge: {e}", {}
+    result = estimate(listings, subject)
+    # Measured before the appraiser's blend, applied after it
+    poor_factor = (poor_build_factor(listings, subject, result)
+                   if poor_build and building == "new" and not made_new and result["ok"] else None)
+    if made_new:
+        result["building_from_complex"] = complex_name
+    if moved:
+        result["street_from_description"] = {"street": description_street, "urban_id": urban_id,
+                                             "street_id": street_id, "listed_urban_id": listed_urban}
+    if not result["ok"]:
+        return result["reason"], result
+    if APPRAISER and appraiser_brief:
+        if appraiser.STREET_CLASS and subject.urban_id and subject.street_id:
+            try:  # the flat's same-class streets nearby, judged once per street (street_peers) and cached
+                name = description_street if moved else street
+                name = re.sub(r"[\s,]*(N|№|#)?\s*\d+[\w/\-]*\s*$", "", name or "").strip(" ,") or None
+                street_peers.judge(subject.urban_id, subject.street_id, appraiser_model(), name)
+            except Exception as e:
+                result["street_peers_error"] = f"{type(e).__name__}: {e}"
+        try:
+            found = appraiser.appraise(subject, listings, result, appraiser_brief, appraiser_model(), appraiser_photos)
+            if found:
+                apply_appraiser(result, found)
+        except Exception as e:
+            result["appraiser_error"] = f"{type(e).__name__}: {e}"
+    if poor_factor:
+        rescale(result, poor_factor)
+        result["poor_build"] = round(poor_factor, 4)
+    save_owner_facts(urban_id, street_id, street, total_floors, build_year, legal_status, balcony, house_number)
+    r = result
+    names = {v: k for k, v in myhome.URBAN_IDS.items()}
+    summary = (
+        (f"The description puts the flat on {description_street} ({names.get(urban_id, urban_id).title()}), "
+         f"not the listed address: priced there.\n" if moved else "") +
+        (f"{complex_name} is a new residential complex: priced as a new building, not old as listed.\n"
+         if made_new else "") +
+        (f"The building's photos show a poor-quality new build: priced halfway to old (Soviet) buildings "
+         f"(x{r['poor_build']}).\n" if r.get("poor_build") else "") +
+        (f"Priced as an attic floor (x{ATTIC_FACTOR} against a middle floor).\n" if attic else "") +
+        (f"Priced as a duplex in a Soviet block (x{E.DUPLEX_FACTOR}).\n" if E.duplex_factor(subject) != 1.0 else "") +
+        ("Priced as a luxury top floor (its own floor or lift): premium class, no top-floor cut.\n"
+         if E.is_luxury_top(subject) else "") +
+        (f"Its {outdoor_m2:g} m2 of terrace and balconies count for less (x{E.terrace_factor(subject):.2f}).\n"
+         if E.terrace_factor(subject) != 1.0 else "") +
+        (f"Priced as a flat enlarged by an extension (x{E.EXTENSION_FACTOR}).\n" if E.extension_factor(subject) != 1.0 else "") +
+        (f"Priced as a half-basement (x{HALF_BASEMENT_FACTOR} against other first floors).\n" if half_basement else "") +
+        (f"Priced as a {(first_floor or '').replace('_', ' ')} first floor (x{E.subject_floor_factor(subject)} against a "
+         f"middle floor).\n".replace("a  first", "a first")
+         if floor == 1 and not half_basement and (kind_factor(first_floor, building)
+                                                  or E.subject_floor_factor(subject) == E.SOVIET_FIRST_FLOOR) else "") +
+        f"Read {r['listings_read']} live listings; {r['comparables_used']} comparables used "
+        f"; {len(r['excluded'])} excluded (duplicates, other types, typos).\n" +
+        (f"AI appraiser: the {len(r['appraiser']['picks'])} listings most like the flat "
+         f"({', '.join(str(p['id']) for p in r['appraiser']['picks'])}) put it at ${r['appraiser']['usd_m2']:,.0f}/m2 "
+         f"against ${r['appraiser']['level_before']:,}/m2 from all comparables: blended, x{r['appraiser']['factor']}. "
+         f"{r['appraiser']['reasoning']}\n" if r.get("appraiser") else "") +
+        (f"Building {r['building']['era'] or 'era unclear'}, {r['building']['class'] or 'class unclear'} (from the photos): "
+         f"x{r['building']['factor']} against the neighbourhood's mix"
+         + (f"; {r['building']['same_era_comparables']} comparables of the same era" if r['building']['era'] in OLD_ERAS else "")
+         + ".\n" if r.get("building") and (r["building"]["era"] or r["building"]["class"]) else "") +
+        (f"Priced without a balcony (x{r['no_balcony_factor']}: new building, above the first floor).\n"
+         if r.get("no_balcony_factor", 1.0) != 1.0 else "") +
+        (f"Owner's facts saved: "
+         + ", ".join(x for x in (f"built {build_year}" if build_year else "", legal_status or "",
+                                 {True: "balcony", False: "no balcony"}.get(balcony, "")) if x) + ".\n"
+         if build_year or legal_status or balcony is not None else "") +
+        f"Confidence: {r['confidence']}" +
+        ("".join(f"\n- {p['why']}; would help: {p['would_help']}" for p in r["confidence_problems"]) + "\n") +
+        f"Asking level after adjustments: ${r['asking_level_usd_m2']}/m2"
+        + (f" (neighbourhood ${r['neighbourhood_level_usd_m2']}/m2, complex {r['complex']['name']} x{r['complex']['factor']}: "
+           f"its {r['complex']['listings']} listings ask {r['complex']['raw'] - 1:+.0%} vs the neighbourhood).\n"
+           if (r.get("complex") or {}).get("applied") else
+           f" (neighbourhood ${r['neighbourhood_level_usd_m2']}/m2, street x{r['street_level']['factor']} from "
+           f"{r['street_level']['listings']} listings on it).\n" if r.get("street_level") else ".\n") +
+        f"Bank-appraisal level: ${r['bank_appraisal']:,.0f} "
+        f"(±{BANK_BAND:.1%}: ${r['bank_appraisal_range'][0]:,.0f}-${r['bank_appraisal_range'][1]:,.0f})\n"
+        f"Likely sale price: ${r['likely_sale'][0]:,.0f}-${r['likely_sale'][1]:,.0f}\n"
+        f"Liquidation (sell within ~a week): ${r['liquidation'][0]:,.0f}-${r['liquidation'][1]:,.0f}\n"
+        "Closest comparables (asking $/m2 -> adjusted $/m2):\n" +
+        "\n".join(f"- {c['area']} m2, {c['bedrooms'] or 'rooms unknown'}, floor {c['floor']}, {c['condition']}: "
+                  f"${c['ask_usd']:,} "
+                  f"(${c['ask_usd_m2']} -> ${c['adjusted_usd_m2']}) {c['url']}"
+                  + (f"\n  photos: {c['photo_description']}" if c.get("photo_description") else "")
+                  for c in sorted((c for c in r["comparables"] if not c["outlier"]),
+                                  key=lambda c: abs(c["adjusted_usd_m2"] - r["asking_level_usd_m2"]))[:6])
+    )
+    return summary, result

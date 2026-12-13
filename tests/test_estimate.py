@@ -1,0 +1,324 @@
+# The algorithm on live listings captured on 8 Dec 2026, checked against the banks' real valuations.
+# Careful: APPRAISAL_FACTOR (0.94) was fitted on these same 3 apartments, so passing here is not proof of
+# accuracy on new ones. Add every new bank-valued apartment here before changing a factor.
+import pytest
+
+from apartment_estimator.estimate import Subject, estimate, select
+
+BANK_CHECKS = [
+    # key, apartment, bank valuation (USD)
+    ("sab", Subject(80, 5, 5, "old", "old", no_elevator=True, exclude_ids={24739853, 24642375}), 105_000),
+    ("chu", Subject(66, 2, 2, "old", "old"), 100_000),
+    # Renovated when the building opened ~10 years ago: "old", although the listing says renovated
+    ("vake", Subject(111, 7, 14, "new", "old", street_id=22087, exclude_ids={26921751}), 285_000),
+]
+
+
+@pytest.mark.parametrize("key,subject,bank", BANK_CHECKS, ids=[c[0] for c in BANK_CHECKS])
+def test_bank_appraisal_within_6_percent(live, key, subject, bank):
+    result = estimate(live[key], subject)
+    assert result["comparables_used"] >= 8 and result["confidence"] in ("high", "medium", "low")
+    assert abs(result["bank_appraisal"] / bank - 1) <= 0.06
+
+
+def test_three_prices_in_order(live):
+    r = estimate(live["vake"], BANK_CHECKS[2][1])
+    assert r["liquidation"][1] < r["likely_sale"][0] < r["likely_sale"][1] < r["bank_appraisal"]
+    assert r["likely_sale"][0] <= 265_000 <= r["likely_sale"][1]  # the seller asks $265,000
+
+
+def test_the_subjects_own_listing_and_typos_are_excluded(live):
+    _, excluded = select(live["vake"], BANK_CHECKS[2][1])
+    reasons = dict(excluded)
+    assert reasons[26921751] == "the subject's own listing"
+    assert reasons[26944337].startswith("price is a typo")  # $2,200 for 99 m2
+
+
+def test_one_flat_posted_many_times_counts_once(live):
+    # A 64 m2 flat on floor 2/10 at $95,000 was posted 12 times in Chugureti, under 3 street IDs
+    comparables, _ = select(live["chu"], BANK_CHECKS[1][1])
+    copies = [c for c in comparables if c["area"] == 64 and c["floor"] == 2 and c["total_floors"] == 10]
+    assert len(copies) == 1
+
+
+def test_renovation_is_added_in_dollars_not_percent():
+    # A white-frame flat at $4,000/m2 compared with a renovated subject: +$400/m2, not +25%
+    flat = {"id": 1, "area": 100, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1,
+            "price": {"2": {"price_total": 400_000, "price_square": 4000}}, "condition_id": 5}
+    r = estimate([flat], Subject(100, 3, 10, "new", "new"))
+    assert r["comparables"][0]["adjusted_usd_m2"] == 4400
+
+
+def _flat(area, room=None, bedroom=None, per_m2=2000):
+    return {"id": 1, "area": area, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1,
+            "room": room, "bedroom": bedroom, "condition_id": 1,
+            "price": {"2": {"price_total": per_m2 * area, "price_square": per_m2}}}
+
+
+def test_a_smaller_comparable_is_brought_down_to_a_bigger_subject():
+    # New building: each doubling of m2 lowers $/m2 by 8.9%, so 100 m2 against 130 m2 loses about 3.5%
+    r = estimate([_flat(100)], Subject(130, 3, 10, "new", "new"))
+    assert 1925 <= r["comparables"][0]["adjusted_usd_m2"] <= 1935
+
+
+def test_studios_ask_less_per_m2_than_one_bedrooms():
+    one_bedroom = Subject(40, 3, 10, "new", "new", rooms=2, bedrooms=1)
+    studio = _flat(40, room="1", bedroom="1")  # search results give counts as text
+    assert estimate([studio], one_bedroom)["comparables"][0]["adjusted_usd_m2"] == round(2000 / 0.97)
+    # Rooms unknown: no studio correction either way
+    assert estimate([studio], Subject(40, 3, 10, "new", "new"))["comparables"][0]["adjusted_usd_m2"] == 2000
+
+
+def test_a_first_floor_is_cut_once_not_twice():
+    # Same $2,000/m2 comparable on a middle floor: a first-floor subject gets the market's -7% on the asking level
+    # and no extra bank cut on top (BANK_FIRST_FLOOR off since 11 Dec 2026: it doubled the cut by kind)
+    middle = estimate([_flat(60)], Subject(60, 3, 10, "new", "new"))
+    first = estimate([_flat(60)], Subject(60, 1, 10, "new", "new"))
+    assert first["asking_level_usd_m2"] == round(2000 * 0.93)
+    assert first["bank_appraisal"] == round(2000 * 0.93 * 60 * 0.94, -3)
+    assert middle["bank_appraisal"] == round(2000 * 60 * 0.94, -3)
+
+
+def test_an_attic_or_half_basement_flat_is_priced_below_its_floor():
+    from apartment_estimator.estimate import ATTIC_FACTOR, HALF_BASEMENT_FACTOR
+    flat = {"id": 10, "area": 60, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
+            "price": {"2": {"price_total": 120000, "price_square": 2000}}}
+    top = estimate([flat], Subject(60, 10, 10, "new", "new"))
+    attic = estimate([flat], Subject(60, 10, 10, "new", "new", attic=True))
+    first = estimate([flat], Subject(60, 1, 10, "new", "new"))
+    low = estimate([flat], Subject(60, 1, 10, "new", "new", half_basement=True))
+    assert attic["neighbourhood_level_usd_m2"] == round(2000 * ATTIC_FACTOR) < top["neighbourhood_level_usd_m2"]
+    walk_up = estimate([flat], Subject(60, 10, 10, "new", "new", attic=True, no_elevator=True))
+    assert walk_up["neighbourhood_level_usd_m2"] == attic["neighbourhood_level_usd_m2"]  # one cut, not three
+    assert low["neighbourhood_level_usd_m2"] == round(first["neighbourhood_level_usd_m2"] * HALF_BASEMENT_FACTOR)
+
+
+def test_no_balcony_lowers_a_new_flat_above_the_first_floor_only():
+    from apartment_estimator.estimate import NO_BALCONY_FACTOR, no_balcony_factor
+    flat = {"id": 10, "area": 60, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
+            "price": {"2": {"price_total": 120000, "price_square": 2000}}}
+    base = estimate([flat], Subject(60, 3, 10, "new", "new"))
+    none = estimate([flat], Subject(60, 3, 10, "new", "new", balcony=False))
+    has = estimate([flat], Subject(60, 3, 10, "new", "new", balcony=True))
+    assert none["neighbourhood_level_usd_m2"] == round(base["neighbourhood_level_usd_m2"] * NO_BALCONY_FACTOR)
+    assert none["no_balcony_factor"] == NO_BALCONY_FACTOR and has["no_balcony_factor"] == 1.0
+    assert has["neighbourhood_level_usd_m2"] == base["neighbourhood_level_usd_m2"]
+    for subject in (Subject(60, 3, 10, "old", "new", balcony=False), Subject(60, 1, 10, "new", "new", balcony=False),
+                    Subject(60, 1, 10, "new", "new", balcony=False, half_basement=True)):
+        assert no_balcony_factor(subject) == 1.0
+
+
+def test_a_first_floor_is_priced_by_its_kind(monkeypatch):
+    from apartment_estimator import estimate as E
+    monkeypatch.setattr(E, "FIRST_FLOOR_KINDS", {"italian_yard": {"old": 0.87, "new": 0.9}})
+    flat = {"id": 10, "area": 60, "floor": 3, "total_floors": 10, "status_id": 1, "street_id": 1, "condition_id": 1,
+            "price": {"2": {"price_total": 120000, "price_square": 2000}}}
+    yard = E.estimate([flat], Subject(60, 1, 10, "old", "new", first_floor="italian_yard"))
+    unknown = E.estimate([flat], Subject(60, 1, 3, "old", "new", first_floor="something else"))
+    upstairs = E.estimate([flat], Subject(60, 3, 10, "old", "new", first_floor="italian_yard"))
+    assert yard["neighbourhood_level_usd_m2"] == 2000 * 0.87
+    assert unknown["neighbourhood_level_usd_m2"] == round(2000 * E.MARKET_FIRST_FLOOR)
+    assert upstairs["neighbourhood_level_usd_m2"] == 2000  # the kind counts only on a first floor
+    # A comparable first floor its text calls an Italian yard is lifted by its own factor, not the ordinary one
+    comp = {**flat, "floor": 1, "first_floor_kind": "italian_yard"}
+    assert E.estimate([comp], Subject(60, 3, 10, "old", "new"))["neighbourhood_level_usd_m2"] == round(2000 / 0.87)
+    # The kind from the text and photos: an Italian yard first, then darkness, own garden, brightness
+    assert E.first_floor_kind({"private_outdoor": True}, {"light": "dark"}) == "dark"
+    assert E.first_floor_kind(None, {"italian_yard": "yes", "light": "dark"}) == "italian_yard"
+    assert E.first_floor_kind({}, {"light": "unclear"}) is None
+    assert E.first_floor_kind({}, {"light": "normal"}) == "normal"
+    assert E.first_floor_kind({"private_outdoor": True}, {"private_outdoor": "no", "light": "normal"}) == "normal"
+    assert E.first_floor_kind(None, {"private_outdoor": "yes", "light": "normal"}) == "own_garden"
+
+
+def test_a_black_frame_is_priced_from_black_frames_when_there_are_enough():
+    from apartment_estimator import estimate as E
+    def flat(i, cond, usd_m2):  # each a different flat (size), so none is dropped as a repost
+        area = 52 + i % 100
+        return {"id": i, "area": area, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": cond,
+                "price": {"2": {"price_total": usd_m2 * area, "price_square": usd_m2}}}
+    black = [flat(i, 6, 1000 + i) for i in range(8)]
+    renovated = [flat(100 + i, 1, 2000 + i) for i in range(8)]
+    r = E.estimate(black + renovated, Subject(60, 3, 10, "new", "black_frame"))
+    assert r["comparables_used"] == 8 and r["neighbourhood_level_usd_m2"] < 1100
+    # Too few black frames: every condition, adjusted for renovation
+    r = E.estimate(black[:5] + renovated, Subject(60, 3, 10, "new", "black_frame"))
+    assert r["comparables_used"] == 13
+    # Other conditions are not restricted
+    assert E.estimate(black + renovated, Subject(60, 3, 10, "new", "modern"))["comparables_used"] == 16
+
+
+def test_a_first_floor_in_a_soviet_block_gets_at_least_its_own_cut():
+    from apartment_estimator import estimate as E
+    f = lambda floors, building="old", floor=1, **kw: E.subject_floor_factor(Subject(60, floor, floors, building, "new", **kw))
+    assert f(9, first_floor="normal") == f(5) == E.SOVIET_FIRST_FLOOR
+    assert f(9, first_floor="low_quality") == 0.89  # a deeper cut by its kind stays
+    assert f(2, first_floor="normal") == 0.98  # a low old house is not a Soviet block
+    assert f(9, "new", first_floor="normal") == 0.92
+    assert f(9, floor=3) == 1.0
+
+
+def test_a_soviet_duplex_is_cut_and_a_luxury_top_floor_is_not():
+    from apartment_estimator import estimate as E
+    f = lambda *a, **kw: Subject(200, *a, "new", **kw)
+    assert E.duplex_factor(f(8, 9, "old", duplex=True)) == E.DUPLEX_FACTOR
+    assert E.duplex_factor(f(8, 9, "new", duplex=True)) == E.duplex_factor(f(1, 2, "old", duplex=True)) == 1.0
+    own = f(11, 11, "new", building_class="business", exclusive_floor=True)
+    assert E.subject_floor_factor(own) == 1.0 and E.subject_class(own) == "premium"
+    plain = f(11, 11, "new", building_class="business")  # an ordinary top floor, whatever the ad calls it
+    assert E.subject_floor_factor(plain) == 0.97 and E.subject_class(plain) == "business"
+    assert E.subject_class(f(11, 11, "new", building_class="economy", exclusive_floor=True)) == "economy"
+
+
+def test_a_low_quality_first_floor_is_read_from_the_photos():
+    from apartment_estimator.estimate import first_floor_kind
+    worn = {"window_size": "small", "finish": "low", "light": "normal"}
+    assert first_floor_kind(None, worn, "old") == "low_quality"
+    assert first_floor_kind(None, {"window_bars": "yes", "light": "normal"}, "old") == "normal"  # one sign is not enough
+    assert first_floor_kind(None, {"window_size": "small"}, "new") == "low_quality"
+    assert first_floor_kind({"italian_yard": True}, worn, "old") == "run_down_yard"
+    assert first_floor_kind({"italian_yard": True}, {"window_size": "small"}, "old") == "italian_yard"
+    rooms = lambda small, ordinary, large: {"window_size": "large", "light": "normal", "windows": {
+        "rooms_small_or_high": small, "rooms_ordinary": ordinary, "rooms_large": large}}
+    assert first_floor_kind(None, rooms(2, 0, 1), "new") == "low_quality"  # apt_110: only the living room is bright
+    assert first_floor_kind(None, rooms(1, 1, 1), "new") == first_floor_kind(None, rooms(0, 0, 0), "new") == "normal"
+
+
+def test_a_big_terrace_and_an_extension_count_for_less():
+    from apartment_estimator import estimate as E
+    f = lambda area, building="new", floors=9, **kw: Subject(area, 5, floors, building, "new", **kw)
+    assert E.terrace_factor(f(97)) == E.terrace_factor(f(60, outdoor_m2=10)) == E.terrace_factor(f(97, "old", outdoor_m2=36)) == 1.0
+    assert 0.87 < E.terrace_factor(f(97, outdoor_m2=36)) < 0.89
+    assert E.extension_factor(f(96, "old", 6, extension=True)) == E.EXTENSION_FACTOR
+    assert E.extension_factor(f(96, "old", 2, extension=True)) == E.extension_factor(f(96, extension=True)) == 1.0
+
+
+def test_one_flat_posted_four_times_is_one_flat_of_its_complex():
+    from apartment_estimator.complexes import _once
+    post = lambda i, area, floor, usd: [i, 39, i, area, floor, 17, usd, 1.2, ""]
+    assert len(_once([post(1, 65, 7, 125000), post(2, 65, 7, 123000), post(3, 65, 7, 125000), post(4, 65, 8, 125000)])) == 2
+
+
+def test_every_quote_gets_a_confidence_and_says_why_it_is_not_high():
+    from apartment_estimator import estimate as E
+    def flat(i, usd_m2, street=1):  # floor 5: same floor and street as the subject would read as its repost
+        area = 50 + i
+        return {"id": i, "area": area, "floor": 5, "total_floors": 10, "status_id": 2, "street_id": street, "condition_id": 1,
+                "price": {"2": {"price_total": usd_m2 * area, "price_square": usd_m2}}}
+    many = [flat(i, 2000 + i) for i in range(20)]
+    r = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high"))
+    codes = [p["code"] for p in r["confidence_problems"]]
+    assert "few_comparables" not in codes and "comparables_disagree" not in codes and "no_same_street" not in codes
+    assert all(p["why"] and p["would_help"] for p in r["confidence_problems"])
+    few = E.estimate(many[:5], Subject(60, 3, 10, "new", "white_frame", street_id=7, photo_confidence="none"))
+    codes = [p["code"] for p in few["confidence_problems"]]
+    assert few["confidence"] == "low"
+    assert {"few_comparables", "no_same_street", "renovation_unclear", "frame"} <= set(codes)
+
+
+def test_owner_facts_are_kept_and_commercial_status_lowers_the_confidence():
+    from apartment_estimator import estimate as E
+    def flat(i, usd_m2):
+        area = 50 + i
+        return {"id": i, "area": area, "floor": 5, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
+                "price": {"2": {"price_total": usd_m2 * area, "price_square": usd_m2}}}
+    many = [flat(i, 2000 + i) for i in range(20)]
+    plain = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high"))
+    owner = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high",
+                                     build_year=2020, legal_status="commercial", balcony=False))
+    assert owner["owner_facts"] == {"build_year": 2020, "legal_status": "commercial", "balcony": False,
+                                    "house_number": None}
+    assert abs(owner["asking_level_usd_m2"] - plain["asking_level_usd_m2"] * E.NO_BALCONY_FACTOR) <= 1  # only no balcony
+    year_status = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high",
+                                           build_year=2020, legal_status="commercial"))
+    assert year_status["bank_appraisal"] == plain["bank_appraisal"]  # saved, not priced
+    assert "commercial_status" in [p["code"] for p in owner["confidence_problems"]]
+    assert len(owner["confidence_problems"]) == len(plain["confidence_problems"]) + 1
+
+
+def test_a_house_number_identifies_the_building_and_raises_the_confidence():
+    from apartment_estimator import estimate as E
+    def flat(i, usd_m2):
+        area = 50 + i
+        return {"id": i, "area": area, "floor": 5, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
+                "price": {"2": {"price_total": usd_m2 * area, "price_square": usd_m2}}}
+    many = [flat(i, 2000 + i) for i in range(20)]
+    unknown = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high"))
+    known = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high", house_number="5"))
+    assert "building_unidentified" in [p["code"] for p in unknown["confidence_problems"]]
+    assert "building_unidentified" not in [p["code"] for p in known["confidence_problems"]]
+    assert known["bank_appraisal"] == unknown["bank_appraisal"]
+
+
+def test_a_new_building_is_priced_by_its_class_against_the_mix():
+    from apartment_estimator import estimate as E
+    def flat(i, usd_m2, cls=None):
+        return {"id": i, "area": 60, "floor": 2 + i % 7, "total_floors": 10 + i, "status_id": 2, "street_id": i,
+                "condition_id": 1, "price": {"2": {"price_total": usd_m2 * 60, "price_square": usd_m2}},
+                "building_class": cls}
+    comps = [flat(i, 2000) for i in range(10)]
+    subject = dict(area=60, floor=3, total_floors=10, building="new", condition="new")
+    plain = E.estimate(comps, Subject(**subject))["neighbourhood_level_usd_m2"]
+    assert plain == 2000
+    for cls, k in E.CLASS_FACTOR.items():
+        got = E.estimate(comps, Subject(**subject, building_era="2000-2012", building_class=cls))
+        assert got["neighbourhood_level_usd_m2"] == round(2000 * k)
+    assert E.estimate(comps, Subject(**subject, building_class="comfort"))["neighbourhood_level_usd_m2"] == 2000
+    # a comparable known to be economy is lifted to the mix before it prices a comfort flat
+    mixed = comps[:5] + [flat(100 + i, 1860, "economy") for i in range(5)]
+    assert E.estimate(mixed, Subject(**subject, building_class="comfort"))["neighbourhood_level_usd_m2"] == 2000
+    old_building = {**subject, "building": "old"}  # a Soviet building: no class factor
+    assert E.adjust(comps[0], Subject(**old_building, building_class="economy")) == E.adjust(comps[0], Subject(**old_building))
+
+
+def test_a_known_street_with_few_listings_is_not_called_unknown():
+    """apt_008 (11 Dec 2026): the address was found (Giga Lortkipanidze Street 16/3) and its street priced from 13
+    listings, yet the quote said "street unknown" and asked for the exact address."""
+    from apartment_estimator.estimate import quote_confidence
+    used = [2000 + 10 * i for i in range(30)]
+    known = Subject(75, 1, 2, "old", "old", street_id=1918, house_number="16/3", photo_confidence="high")
+    _, problems = quote_confidence(known, used, 3, {"factor": 1.05, "listings": 13})
+    codes = {p["code"]: p for p in problems}
+    assert "street_unknown" not in codes and "street_thin" in codes
+    assert "13 listings" in codes["street_thin"]["why"] and "address" not in codes["street_thin"]["would_help"]
+    _, problems = quote_confidence(known, used, 3, None)  # known street, none of its listings in the crawl
+    assert [p["code"] for p in problems] == ["street_thin"]
+    nowhere = Subject(75, 1, 2, "old", "old", house_number="16/3", photo_confidence="high")
+    _, problems = quote_confidence(nowhere, used, 0, None)
+    assert [p["code"] for p in problems] == ["street_unknown"]
+    _, problems = quote_confidence(known, used, 3, {"factor": 1.05, "listings": 25})
+    assert problems == []
+
+
+def test_a_2013_2019_building_is_priced_up_on_the_subject_only():
+    from apartment_estimator.estimate import SUBJECT_ERA_FACTOR
+    flat = {"id": 10, "area": 60, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
+            "price": {"2": {"price_total": 120000, "price_square": 2000}}, "era": "2013-2019"}
+    plain = estimate([flat], Subject(60, 3, 10, "new", "new", building_era="2020 or later"))
+    mid = estimate([flat], Subject(60, 3, 10, "new", "new", building_era="2013-2019"))
+    assert mid["asking_level_usd_m2"] == round(plain["asking_level_usd_m2"] * SUBJECT_ERA_FACTOR["2013-2019"])
+
+
+def _priced(i, status_id, per_m2):
+    return {"id": i, "area": 60 + i / 10, "floor": 3, "total_floors": 10, "status_id": status_id, "street_id": 1,
+            "condition_id": 1, "price": {"2": {"price_total": per_m2 * 60 + i, "price_square": per_m2}}}
+
+
+def test_a_poor_quality_new_building_is_priced_halfway_to_old_buildings():
+    from apartment_estimator.tools import poor_build_factor
+    subject = Subject(60, 3, 10, "new", "new")
+    listings = [_priced(i, 2, 2000) for i in range(1, 6)] + [_priced(i, 1, 1400) for i in range(11, 16)]
+    new = estimate(listings, subject)
+    old = estimate(listings, Subject(60, 3, 10, "old", "new"))
+    factor = poor_build_factor(listings, subject, new)
+    assert old["asking_level_usd_m2"] < new["asking_level_usd_m2"] * factor < new["asking_level_usd_m2"]
+    assert factor == pytest.approx((old["asking_level_usd_m2"] / new["asking_level_usd_m2"]) ** 0.5)
+
+
+def test_a_poor_quality_new_building_never_goes_up_and_needs_old_buildings():
+    from apartment_estimator.tools import poor_build_factor
+    subject = Subject(60, 3, 10, "new", "new")
+    news = [_priced(i, 2, 1400) for i in range(1, 6)]
+    dear_old = [_priced(i, 1, 2000) for i in range(11, 16)]
+    assert poor_build_factor(news + dear_old, subject, estimate(news + dear_old, subject)) == 1.0
+    assert poor_build_factor(news, subject, estimate(news, subject)) is None
