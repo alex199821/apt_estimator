@@ -46,6 +46,26 @@ RENOVATION_USD_M2.update({
     "premium": 150, "in_progress": -300, "white_frame": -400, "black_frame": -600,
 })
 
+# The finished levels in order. A flat at the weak or strong end of its level (photos.subject_place) is priced half a
+# step towards the next one (PLACE_STEP). Offline on the 112 worked-on flats, 13 Dec 2026, two separate sets of four
+# looks: mean miss 6.27 -> 6.13 both times (5 flats moved, all closer; 7 moved, 6 closer).
+FINISHED_LEVELS = ["needs_full_renovation", "old_livable", "standard", "modern", "premium"]
+SITE_LEVELS = {"new": "modern", "old": "old_livable"}  # the site's labels on the same scale
+PLACE_STEP = 0.5
+
+
+def subject_renovation(subject):
+    """The subject's renovation in $/m2: its level, and half a step down or up at the weak or strong end of it."""
+    own = RENOVATION_USD_M2[subject.condition]
+    level = SITE_LEVELS.get(subject.condition, subject.condition)
+    if not subject.renovation_place or level not in FINISHED_LEVELS:
+        return own
+    i = FINISHED_LEVELS.index(level) + (1 if subject.renovation_place == "strong end" else -1)
+    if not 0 <= i < len(FINISHED_LEVELS):
+        return own  # already the last level that way
+    return own + PLACE_STEP * (RENOVATION_USD_M2[FINISHED_LEVELS[i]] - own)
+
+
 # Words in a listing's text, when its page gives no condition (Georgian and English).
 CONDITION_WORDS = [
     ("black", ["შავი კარკას", "black frame"]),
@@ -130,6 +150,7 @@ class Subject:
     extension: bool = False        # part of its area was added later (an extension built onto a Soviet block)
     first_floor: str | None = None  # on a first floor, its kind (FIRST_FLOOR_KINDS): from the description and photos
     photo_confidence: str | None = None  # the photo check of the renovation: high, medium, low; "none" = not shown
+    renovation_place: str | None = None  # "weak end" or "strong end" of its renovation level (photos.subject_place)
     # Facts only the owner can give (the user, 11 Dec 2026: "some info we lack can be asked from the user").
     # Saved with every quote. Only "no balcony" is priced (NO_BALCONY_FACTOR). Age: on the 13 test flats whose build
     # year could be found it did not explain the misses, and the comparables nearby already carry it. Commercial
@@ -543,7 +564,7 @@ def select(listings, subject):
 def adjust(listing, subject):
     """The comparable's asking $/m2, as if it were the subject (its renovation, floor, size and studio)."""
     _, per_m2 = usd(listing)
-    renovated = per_m2 - RENOVATION_USD_M2[condition_of(listing)] + RENOVATION_USD_M2[subject.condition]
+    renovated = per_m2 - RENOVATION_USD_M2[condition_of(listing)] + subject_renovation(subject)
     era = (building_factor(subject.building_era, subject_class(subject))
            * SUBJECT_ERA_FACTOR.get(subject.building_era, 1.0)
            / building_factor(listing.get("era"), listing.get("building_class"))
@@ -655,6 +676,12 @@ def estimate(listings, subject):
     median = st.median(r["adjusted_usd_m2"] for r in rows)
     for r in rows:
         r["outlier"] = abs(r["adjusted_usd_m2"] / median - 1) > OUTLIER
+    # Every ad far from the middle (e.g. only two, at $1,000 and $2,400 per m2): none can be called the odd one out,
+    # so all are used and the quote's confidence is low. Before 14 Dec 2026 this crashed.
+    far_apart = all(r["outlier"] for r in rows)
+    if far_apart:
+        for r in rows:
+            r["outlier"] = False
     used = [r["adjusted_usd_m2"] for r in rows if not r["outlier"]]
     same_street = sum(1 for c, r in zip(comparables, rows)
                       if not r["outlier"] and subject.street_id and c.get("street_id") == subject.street_id)
@@ -666,18 +693,23 @@ def estimate(listings, subject):
     else:
         level = neighbourhood_level * (street["factor"] if street else 1.0)
     low, _, high = st.quantiles(used, n=4) if len(used) >= 2 else (level, level, level)
+    if far_apart:  # quartiles of two ads run past both, even below zero
+        low, high = min(used), max(used)
     area = subject.area
 
     def money(x):
         return round(x, -3)
 
     confidence = quote_confidence(subject, used, same_street, street)
+    if far_apart:
+        confidence = ("low", confidence[1])
     bank_factor = APPRAISAL_FACTOR * (BANK_FIRST_FLOOR if subject.floor == 1 else 1.0)
     bank = level * area * bank_factor
     sale = (bank * SALE_RANGE[0], bank * SALE_RANGE[1])
     return {
         "ok": True,
         "confidence": confidence[0],          # high, medium or low (quote_confidence)
+        "ads_far_apart": far_apart,  # no ad within OUTLIER of the middle: all used
         "confidence_problems": confidence[1],  # why it is not high, and what would help
         "same_street_comparables": same_street,
         "owner_facts": {"build_year": subject.build_year, "legal_status": subject.legal_status,

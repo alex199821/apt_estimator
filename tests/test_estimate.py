@@ -322,3 +322,36 @@ def test_a_poor_quality_new_building_never_goes_up_and_needs_old_buildings():
     dear_old = [_priced(i, 1, 2000) for i in range(11, 16)]
     assert poor_build_factor(news + dear_old, subject, estimate(news + dear_old, subject)) == 1.0
     assert poor_build_factor(news, subject, estimate(news, subject)) is None
+
+
+def test_place_in_level_moves_the_renovation_half_a_step():
+    from apartment_estimator import estimate as E
+
+    def worth(condition, place=None):
+        return E.subject_renovation(E.Subject(area=60, floor=3, total_floors=9, building="new", condition=condition,
+                                              renovation_place=place))
+    assert worth("modern") == worth("new") == 0
+    assert worth("modern", "strong end") == 75 and worth("modern", "weak end") == -50
+    assert worth("standard", "strong end") == -50 and worth("old", "strong end") == -150
+    assert worth("premium", "strong end") == 150  # nothing above it
+    assert worth("white_frame", "strong end") == -400  # frames have no ends
+
+
+def test_two_ads_far_apart_give_a_low_confidence_price_not_a_crash():
+    from apartment_estimator import estimate as E
+    from apartment_estimator.tools import poor_build_factor
+    def flat(i, usd_m2, status=2):
+        return {"id": i, "area": 60, "floor": 4 + i % 5, "total_floors": 10, "status_id": status, "street_id": i,
+                "condition_id": 1, "price": {"2": {"price_total": usd_m2 * 60, "price_square": usd_m2}}}
+    subject = Subject(60, 3, 10, "new", "new", photo_confidence="high")
+    r = E.estimate([flat(1, 1000), flat(2, 2400)], subject)
+    assert r["ok"] and r["ads_far_apart"] and r["confidence"] == "low"
+    assert r["comparables_used"] == 2 and r["neighbourhood_level_usd_m2"] == 1700
+    assert not any(c["outlier"] for c in r["comparables"])
+    assert r["comparables_spread"] == [round(x * 60 * E.APPRAISAL_FACTOR, -3) for x in (1000, 2400)]
+    # Ads that agree still leave the odd one out
+    near = E.estimate([flat(1, 1900), flat(2, 2000), flat(3, 2100), flat(4, 9000)], subject)
+    assert not near["ads_far_apart"] and near["comparables_used"] == 3
+    # A poor build is still not priced from old flats that disagree this much
+    news = [flat(i, 2000 + i) for i in range(10, 16)]
+    assert poor_build_factor(news + [flat(1, 700, 1), flat(2, 1900, 1)], subject, E.estimate(news, subject)) is None

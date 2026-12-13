@@ -19,7 +19,7 @@ when the description or photos make its kind clear: italian_yard, run_down_yard,
 estimate_price once with the apartment's facts, street, complex_name, description_street, attic, half_basement, duplex, exclusive_floor, outdoor_m2, extension,
 first_floor, rooms and bedrooms
 included when known, and photo_confidence: the confidence read_listing's photo check gave the renovation level
-(or "none" when the photos show no interior). With a link, pass its listing_id in
+(or "none" when the photos show no interior), and renovation_place when read_listing gives one. With a link, pass its listing_id in
 exclude_listing_ids and its street_id, so the apartment's own listing is not compared with itself.
 
 read_listing already puts the description's facts in place of the site's fields where the two disagree (the

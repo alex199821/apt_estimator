@@ -129,6 +129,72 @@ def build_quality_of(blind, repost_ids, captured):
     return build
 
 
+# The photo inspector's second opinion on each apartment we call modern (photos.subject_finish: majority of 3 looks by
+# another model), decided once and reused: {blind key: {"basic", "votes", "findings"}}
+INSPECT_FINISH = True
+SUBJECT_FINISH = DATA / "photo_finish_subjects.json"
+
+
+def inspected(blind, seen, captured):
+    """The photo verdict after the inspector: a modern flat with a basic, unfinished finish is priced as standard."""
+    if not INSPECT_FINISH or not seen or seen.level != "modern":
+        return seen
+    with _era_lock:
+        saved = json.loads(SUBJECT_FINISH.read_text()) if SUBJECT_FINISH.exists() else {}
+    finish = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not finish:
+        try:
+            finish = photos.subject_finish(subject_photos(blind), get_model(timeout=240, name=photos.INSPECTOR_MODEL))
+        except Exception as e:
+            captured["finish"] = {"error": f"{type(e).__name__}: {e}"}
+            return seen
+        if not finish:
+            captured["finish"] = {"error": "fewer than two looks could be read"}
+            return seen
+        with _era_lock:
+            saved = json.loads(SUBJECT_FINISH.read_text()) if SUBJECT_FINISH.exists() else {}
+            saved[blind["key"]] = finish
+            SUBJECT_FINISH.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    captured["finish"] = finish
+    level = photos.inspected_level(seen.level, finish)
+    if level == seen.level:
+        return seen
+    return SimpleNamespace(level=level, confidence=seen.confidence,
+                           reason="looks modern, but a basic and unfinished finish: " + "; ".join(finish["findings"]))
+
+
+# Where each finished flat stands within its renovation level (photos.subject_place: 3 of 4 looks), decided once and
+# reused: {blind key: {"level", "place", "votes", "reason"}}
+LEVEL_PLACE = True
+SUBJECT_PLACES = DATA / "photo_place_subjects.json"
+
+
+def place_of(blind, seen, captured):
+    """"weak end" or "strong end" of the level the flat is priced at, or None."""
+    if not LEVEL_PLACE or not seen or seen.level not in photos.PLACE_LEVELS:
+        return None
+    with _era_lock:
+        saved = json.loads(SUBJECT_PLACES.read_text()) if SUBJECT_PLACES.exists() else {}
+    place = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not place or place["level"] != seen.level:
+        try:
+            place = photos.subject_place(subject_photos(blind), seen.level, seen.reason,
+                                         get_model(timeout=240, name=photos.PLACE_MODEL, thinking=photos.PLACE_THINKING))
+        except Exception as e:
+            captured["place"] = {"error": f"{type(e).__name__}: {e}"}
+            return None
+        if not place:
+            captured["place"] = {"error": "fewer than three looks could be read"}
+            return None
+        place = {"level": seen.level, **place}
+        with _era_lock:
+            saved = json.loads(SUBJECT_PLACES.read_text()) if SUBJECT_PLACES.exists() else {}
+            saved[blind["key"]] = place
+            SUBJECT_PLACES.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    captured["place"] = place
+    return place["place"]
+
+
 GRADES = [(5, "✅ Hit"), (10, "🟢 Acceptable"), (15, "🟡 Borderline"), (float("inf"), "🔴 Miss")]
 
 INSTRUCTIONS = """You value Tbilisi apartments for a bank. You get one apartment's facts and description;
@@ -368,8 +434,9 @@ def run_one(blind, answer, model):
     captured["corrections"] = corrections
     # The renovation level comes from the photos (photos only: no text, no site label), decided once per apartment
     # and then reused. Only when they show no interior does the model choose it from the text.
-    seen = photo_verdict(blind, model, captured)
+    seen = inspected(blind, photo_verdict(blind, model, captured), captured)
     photo_level = seen.level if seen and seen.level != "unclear" else None
+    renovation_place = place_of(blind, seen, captured)
     first_floor = first_floor_of(blind, answer, model)
 
     loc, flat = blind["location"], blind["apartment"]
@@ -438,6 +505,7 @@ def run_one(blind, answer, model):
                     extension=bool(parts.get("extension")),
                     exclusive_floor=bool(plan.get("whole_floor") or plan.get("private_lift")),
                     photo_confidence=(seen.confidence if photo_level else "none") if seen else None,
+                    renovation_place=renovation_place,
                     build_year=build_year, legal_status=legal_status if legal_status in ("residential", "commercial") else None,
                     balcony=balcony, house_number=house_number)
         same = [int(i) for i in same_flat_listing_ids or [] if str(i).isdigit()]
@@ -483,7 +551,7 @@ def run_one(blind, answer, model):
         "research": captured.get("research"), "same_flat_listings": captured.get("same_flat"),
         "photo_level": seen.level if seen else None, "photo_confidence": seen.confidence if seen else None,
         "photo_reason": seen.reason if seen else captured.get("photo_error"),
-        "photo_cached": captured.get("photo_cached"),
+        "photo_cached": captured.get("photo_cached"), "finish": captured.get("finish"), "place": captured.get("place"),
         "building_era": (captured.get("era") or {}).get("era"), "building_class": (captured.get("era") or {}).get("building_class"),
         "era_evidence": (captured.get("era") or {}).get("evidence") or captured.get("era_error"),
         "era_votes": (captured.get("era") or {}).get("votes"), "building_factor": r.get("building"),

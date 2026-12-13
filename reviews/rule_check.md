@@ -35,3 +35,5 @@ The 112 only (data/version_test/rule_check/rules.py). Nothing was changed. Today
 - Without all 19: 48 / 75 / 105 flats within 5 / 10 / 20%, mean miss 8.7%. Without the 10 weakly backed ones (21 flats): 53 / 81 / 109, 7.4%.
 - The poor-building rule was made for [apt_077](https://www.myhome.ge/en/pr/25241541/) and does not fire on it: its photos do not show the problem (still +47%).
 - Method: a rule's factor is divided out of the saved result, so the AI appraiser's own reaction is not re-run.
+
+**Tested live the same day:** without the ten weakly backed rules both groups got worse (the 50: mean miss 11.9 -> 12.7%; the 112: 6.5 -> 7.5%). The rules stay.

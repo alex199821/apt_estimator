@@ -3856,5 +3856,314 @@
   ],
   "model": "gemini-3.8-flash",
   "date": "2026-12-13"
+ },
+ "2:3118": {
+  "street": "მარსელის ქ.",
+  "street_class": "quiet modern residential street in Gldani's French District development area",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 5563,
+    "name": "შენგელია რ. ქ.",
+    "listings": 49,
+    "why": "adjacent residential street serving the same French District modern apartment complex"
+   },
+   {
+    "street_id": 1817,
+    "name": "ხარაძე ე. ქ.",
+    "listings": 9,
+    "why": "immediate neighbor in the same new residential development enclave"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "48:5685": {
+  "street": "ვაჟა-ფშაველას II შეს.",
+  "street_class": "quiet residential lane of detached houses and low-rise developments in old Village Dighomi",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 3589,
+    "name": "Vazha-fshavela I Turn",
+    "listings": 3,
+    "why": "Parallel adjacent lane branching off the same street, identical residential character and profile"
+   },
+   {
+    "street_id": 4769,
+    "name": "გურამიშვილი დ. I ჩიხ.",
+    "listings": 11,
+    "why": "Nearby quiet dead-end lane in the same traditional residential part of Village Dighomi"
+   },
+   {
+    "street_id": 4777,
+    "name": "აღმაშენებელის III ჩიხ.",
+    "listings": 10,
+    "why": "Close quiet residential cul-de-sac within a short walk in the village center"
+   },
+   {
+    "street_id": 4737,
+    "name": "გორგასალი ვ. III ჩიხ.",
+    "listings": 23,
+    "why": "Nearby cul-de-sac with similar low-rise residential village setting"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "29:3171": {
+  "street": "ვეფხისტყაოსნის ქ.",
+  "street_class": "dense residential street of new multi-storey apartment blocks in Didi Digomi",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 2898,
+    "name": "ასმათის ქ.",
+    "listings": 93,
+    "why": "Parallel and intersecting residential street in the immediate neighborhood, featuring the same contemporary multi-storey blocks."
+   },
+   {
+    "street_id": 3058,
+    "name": "ფატმანის ქ.",
+    "listings": 68,
+    "why": "Immediately adjacent residential street in the same development pocket with identical apartment profiles."
+   },
+   {
+    "street_id": 2752,
+    "name": "დავარის ქ.",
+    "listings": 62,
+    "why": "Neighboring residential street running parallel nearby, sharing the same building stock and quiet residential setting."
+   },
+   {
+    "street_id": 3033,
+    "name": "თინათინის  ქ.",
+    "listings": 21,
+    "why": "Connecting residential street in the same block cluster with matching newly built residential properties."
+   },
+   {
+    "street_id": 3054,
+    "name": "ტარიელის ქ.",
+    "listings": 16,
+    "why": "Adjacent inner residential street in the same sub-quarter with comparable housing stock."
+   },
+   {
+    "street_id": 45,
+    "name": "ავთანდილის ქ.",
+    "listings": 9,
+    "why": "Parallel residential street just a few minutes' walk away, built up with the same type of modern residential complexes."
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "103:27819": {
+  "street": "ზეთისხილის I შესახვევი",
+  "street_class": "quiet residential lane of detached houses and low-rise developments in suburban Ivertubani",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 47575,
+    "name": "Mamulashvili T. Street.",
+    "listings": 4,
+    "why": "Located just a couple of blocks away in the same low-rise Ivertubani residential development with identical character and pricing"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "47:1389": {
+  "street": "ტაშკენტის ქ.",
+  "street_class": "quiet, green residential street of central Saburtalo",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 261,
+    "name": "Panjikidze G. Street (former Budapest Street)",
+    "listings": 18,
+    "why": "Parallel street one block away, identical quiet leafy residential character and housing stock"
+   },
+   {
+    "street_id": 279,
+    "name": "გამრეკელი დ. ქ.",
+    "listings": 29,
+    "why": "Directly intersects Tashkent Street, quiet residential street of the same prestige"
+   },
+   {
+    "street_id": 22007,
+    "name": "Mgaloblishvili S. street",
+    "listings": 7,
+    "why": "Adjacent street connecting Tashkent and Kandelaki, identical quiet residential profile"
+   },
+   {
+    "street_id": 1662,
+    "name": "ცაგარელის ქ.",
+    "listings": 37,
+    "why": "Parallel residential street a short walk away, same quiet central Saburtalo neighborhood class"
+   },
+   {
+    "street_id": 100,
+    "name": "Asatiani M. Street",
+    "listings": 85,
+    "why": "Nearby residential street in the same micro-district between Kazbegi and Tashkent"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "59:1513": {
+  "street": "Kindzmarauli 2nd lane",
+  "street_class": "quiet residential side street and apartment quarter in Navtlughi / Lower Samgori",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 1509,
+    "name": "ქინძმარაულის ქ.",
+    "listings": 39,
+    "why": "the parent street directly connecting to the lane, sharing identical residential character and price level"
+   },
+   {
+    "street_id": 1512,
+    "name": "ქინძმარაულის ქ.",
+    "listings": 30,
+    "why": "the parent street directly connected to the lane, with the same residential environment"
+   },
+   {
+    "street_id": 1514,
+    "name": "ქინძმარაულის ქ.",
+    "listings": 9,
+    "why": "the parent street directly connected to the lane, with identical residential character"
+   },
+   {
+    "street_id": 4618,
+    "name": "ლორთქიფანიძე გრ. ქ.",
+    "listings": 20,
+    "why": "adjacent residential street parallel and connecting to Kindzmarauli with similar apartment stock"
+   },
+   {
+    "street_id": 1092,
+    "name": "ნაკადულის ქ.",
+    "listings": 8,
+    "why": "neighbouring residential street connecting Kindzmarauli, identical housing tier"
+   },
+   {
+    "street_id": 397,
+    "name": "გუმათჰესის ქ.",
+    "listings": 6,
+    "why": "quiet side street in the immediate neighbourhood off Kindzmarauli"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-13"
+ },
+ "2:5921": {
+  "street": "Angia Bochorishvili St.",
+  "street_class": "busy central Gldani residential street near Akhmeteli Metro hub with dense modern developments and commercial ground floors",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 8020,
+    "name": "Nozadze M. street",
+    "listings": 82,
+    "why": "intersects Bochorishvili right by Akhmeteli Metro; identical central location, high pedestrian density, and mix of modern residential buildings"
+   },
+   {
+    "street_id": 1844,
+    "name": "ხიზაბავრას ქ.",
+    "listings": 53,
+    "why": "parallel street adjacent to Akhmeteli Metro; same active commercial-residential character and modern apartment blocks"
+   },
+   {
+    "street_id": 574,
+    "name": "ვასაძის ქ.",
+    "listings": 14,
+    "why": "one block away in the immediate metro surroundings; very similar dense urban profile"
+   },
+   {
+    "street_id": 2952,
+    "name": "ქერჩის ქ.",
+    "listings": 113,
+    "why": "directly connects at the southern end; major nearby residential corridor with intensive modern high-rise development"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-14"
+ },
+ "2:1844": {
+  "street": "ხიზაბავრას ქ.",
+  "street_class": "dense residential and mixed-use street in the central Akhmeteli Metro hub of Gldani",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 574,
+    "name": "ვასაძის ქ.",
+    "listings": 14,
+    "why": "Parallel street one block away in the Akhmeteli metro hub, identical residential character and foot-traffic level."
+   },
+   {
+    "street_id": 5921,
+    "name": "ბოჭორიშვილი ა. ქ.",
+    "listings": 50,
+    "why": "Runs closely parallel right next to the metro station, sharing the same dense mixed-use and residential profile."
+   },
+   {
+    "street_id": 5563,
+    "name": "შენგელია რ. ქ.",
+    "listings": 49,
+    "why": "A short walk away in the same central zone by the metro, with very similar multi-storey residential buildings."
+   },
+   {
+    "street_id": 8020,
+    "name": "Nozadze M. street",
+    "listings": 82,
+    "why": "Directly adjacent street flanking Akhmeteli metro, comparable in convenience, building types, and pricing."
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-14"
+ },
+ "46:27226": {
+  "street": "მელიტონ ქანთარიას ქუჩა 6, თბილისი, საქართველო",
+  "street_class": "developing residential street of upper Nutsubidze Plateau with modern mid- and high-rise apartment blocks",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 10123,
+    "name": "პ. დათუაშვილის ქ.",
+    "listings": 259,
+    "why": "Adjacent parallel street in the same new residential quarter of Nutsubidze IV m/r, with identical contemporary developments"
+   },
+   {
+    "street_id": 3566,
+    "name": "ბანძელაძე ა. ქ.",
+    "listings": 11,
+    "why": "Neighboring residential street just around the corner, sharing the exact same residential profile and topography"
+   },
+   {
+    "street_id": 7174,
+    "name": "კაპანელი კ. ქ.",
+    "listings": 115,
+    "why": "Close parallel street in Nutsubidze IV m/r with similar new mid-rise residential housing"
+   },
+   {
+    "street_id": 2741,
+    "name": "ფერმწერთა ქ.",
+    "listings": 131,
+    "why": "Nearby street running along the same ridge towards Lisi, comparable contemporary residential development"
+   },
+   {
+    "street_id": 1145,
+    "name": "ნუცუბიძის პლ. - IV მ/რ",
+    "listings": 107,
+    "why": "The surrounding microdistrict encompassing this area, matching building age and location"
+   },
+   {
+    "street_id": 8281,
+    "name": "ხომლის ქ.",
+    "listings": 38,
+    "why": "Nearby residential street in the upper IV microdistrict with similar quiet residential character"
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-14"
  }
 }

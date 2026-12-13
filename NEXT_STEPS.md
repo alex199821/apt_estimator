@@ -1324,6 +1324,7 @@ Same flat in both runs: median change 0.8 points, never over 5. Five of the 10 n
 RULE (the user, 13 Dec 2026): test ideas on the 112, not on the 31,000 myhome.ge ads.
 Where the 112 miss (data/version_test/ideas_112/where.py; the ask is used only to diagnose):
 - "modern" renovation, 45 flats: 40% within 5%, mean miss 7.8, against 5.6 for the other 67 (4% chance of luck). All 45 carry one label.
+- (WRONG READING, see "The shared mistake in the 17": the 5% taken off the asking price made this pattern.)
 - Of the 54 misses over 5%: in 17 the bank is near the seller's price and only we are far off (mean 13.7; 14 of 17 too high; 12 of
   17 "modern"); in 10 we are near the seller and the bank is far from both; 17 in between; 10 all apart.
 - If those 17 became as accurate as the other 95: 61 / 86 / 100% within 5 / 10 / 20% (today 52 / 79 / 99). That is the most this group can give.
@@ -1370,4 +1371,223 @@ the 50 (+0.6, -3.3 to +4.4). Most likely our rules fit the 112 more than they fi
 
 26 rules switched off one by one on the 112. 19 of them move 8 flats or fewer, 37 flats in all; those 37 miss by 4.8% on average, the other 75 by 7.3%.
 Without all 19: 43 / 67 / 94% within 5 / 10 / 20%, mean 8.7. Most of the 19 are measured on market ads; 10 are not, or only weakly. Only one does not
-help the 112: the extra x0.95 for a top floor without a lift (6 flats, closer on 2, farther on 4; never measured). Suggested to the user: remove that one.
+help the 112: the extra x0.95 for a top floor without a lift (6 flats, closer on 2, farther on 4; never measured). Left in: a difference of one flat.
+
+#### The ten weakly backed rules taken out and run live on both groups (the user, 13 Dec 2026): WORSE, the rules stay
+
+GitHub branches: `current-version` (the program as it is, notes, test scripts) and `without-weak-rules` (the ten out; not merged). Runs of that branch:
+2026-12-13_1842_holdout (the 50) and 2026-12-13_1849 (the 112): do NOT take them for runs of the current program. Same saved market as before. The 50: totals only.
+| within 5 / 10 / 20%, median, mean | the 50 | the 112 |
+|---|---|---|
+| current | 36 / 60 / 82%, 7.8, 11.9 | 52 / 79 / 99%, 4.9, 6.5 |
+| without the ten | 28 / 58 / 82%, 8.8, 12.7 | 45 / 73 / 97%, 5.6, 7.5 |
+Flats the ten touch: 9 of the 50, mean miss 8.6 -> 12.3 without them; 21 of the 112, 4.3 -> 9.8. The other flats do not move (12.6 -> 12.8, 7.0 -> 7.0). So the
+rare rules hold on flats they were not made from; they are not why the 50 miss more. (data/version_test/rule_check/branch.py)
+
+### The shared mistake in the 17: there is none (asked for by the user, 13 Dec 2026). Nothing built
+
+data/version_test/shared_17 (the 112 only; the ask only to diagnose). **The pattern was made by my yardstick:** where.py took 5% off the asking price, but the
+median bank figure here EQUALS the asking price. Without the 5%: 18 flats, 7 too high and 11 too low, 8 "modern" (the 112: 45 of 112). Only 6 of the old 17 are in it.
+And "the bank is near the seller" says nothing about us: true for 59% of the misses and 66% of the good ones. Do not use that split again.
+- 55 facts known before pricing (ad age, size, floor, rooms, baths, year, class, photos, street, spread and kind of its ads, words in the text): none goes
+  with too high / too low, or with the size of the miss, more than luck gives after 55 tries (screen.py).
+- All our corrections together: no link with the miss (+0.00); made 10% or 20% weaker or stronger, all worse (last.py).
+- Ads in the same building (same street, floors, type; 3+ ads, 53 flats), re-tested on today's prices: 52/79/99 -> 43/74/97%, mean 6.5 -> 7.3. Third time no (building.py).
+- Where we and the Livo-style appraisal disagree we do not miss more; mixing it in at 10-30%: mean 6.46-6.86 (livo_flag.py).
+- For scale: our price is within 5/10/20% of the bank on 52/79/99% (mean 6.5), the seller's own asking price on 48/77/95% (mean 6.7).
+The fair 18: [apt_005](https://www.myhome.ge/udzravi-qoneba/iyideba-5-otaxiani-axali-ashenebuli-bina-did-dighomshi-26823123/), [apt_019](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-dzveli-ashenebuli-bina-varketilshi-26939389/), [apt_023](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-ortachalashi-26892941/), [apt_033](https://www.myhome.ge/udzravi-qoneba/iyideba-5-otaxiani-dzveli-ashenebuli-bina-temqaze-26862461/), [apt_034](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-didubeshi-26861806/), [apt_048](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-did-dighomshi-26927265/), [apt_045](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-saburtaloze-26927825/), [apt_054](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-saburtaloze-26384859/), [apt_065](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-did-dighomshi-26818621/), [apt_069](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-chughuretshi-26358622/), [apt_084](https://www.myhome.ge/en/pr/26886842/), [apt_093](https://www.myhome.ge/en/pr/26369133/), [apt_090](https://www.myhome.ge/en/pr/26866716/), [apt_102](https://www.myhome.ge/en/pr/25507164/), [apt_104](https://www.myhome.ge/en/pr/25837780/), [apt_108](https://www.myhome.ge/en/pr/26810364/), [apt_106](https://www.myhome.ge/en/pr/26714679/), [apt_118](https://www.myhome.ge/en/pr/26713897/).
+
+### What three other AIs (Gemini, ChatGPT, Opus) said about the 16 too-high flats, checked on all 112 (13 Dec 2026). Nothing built
+
+data/too_high_16.json is the file they saw (only the 16). data/version_test/three_ais: checklist.py (Gemini looks at all 112 blind, 1.4M tokens), test.py (24 patterns), fix.py, two_ais.py.
+- **Real but small: the finish behind "modern".** Of the 45 "modern" flats the blind look calls 4 cheap (we are +11.1% off), 18 ordinary (+3.5), 23 good (-0.9). Priced one
+  level down (-$100/m2), cheap/ordinary AND something unfinished (11 flats): 52/79/99 -> 54/80/99%, mean 6.48 -> 6.24, closer 8, farther 3. All 22 cheap/ordinary: 51/79/99, 6.33.
+  The combination was picked after seeing the results: check it on a second blind reading before building.
+- **True, one flat:** [apt_044](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-dzveli-ashenebuli-bina-saburtaloze-26627126/) has 29.45 m2 of basement in its 93.59 m2, priced as living space. Two others mention one: apt_066 (priced as a half-basement, 0% off) and apt_113 (10 m2 of storage, already -11%).
+- Not true of the program: the renovation level comes from our photo check, not the seller's tag (only [apt_041](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-vakeshi-26656681/) of the 16 fell back on the tag); [apt_106](https://www.myhome.ge/en/pr/26714679/) was priced from Vashlijvari
+  and [apt_006](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-lisze-26210765/) from Nutsubidze plateau; "comfort" adds nothing (x1.00); attic x0.85, duplex x0.92, first floors and the -6% off asking prices are already in.
+- As common or nearly in the flats we price well, no gain when corrected: surroundings, mass housing, wear, missing photos, agents, big flats, few ads, edited photos.
+
+**Two AIs together (two_ais.py, the 111 flats both priced).** The program's appraiser (text) 37/68/95%, mean 8.3; the Livo-style one (photos) 26/57/89%, 10.1; the middle of the two
+41/72/95%, 7.7; a judge who ALWAYS picks the better of the two 51/81/98%, 6.1; the program today 51/79/99%, 6.5. Both are too high on 13 of the 16.
+
+### A second AI as photo inspector, tested on the 112 (asked for by the user, 13 Dec 2026): the inspector PASSES, the discussion FAILS. The inspector is IN THE PROGRAM (next section)
+
+data/version_test/inspector (inspector.py holds the rules, fixed before the run; score.py; live_*.jsonl). Gemini Pro (gemini-3.1-pro-preview) saw only the photos of each of the 112,
+no price, text or label: 110 calls, 1.4M tokens, 5 min. Flats within 5 / 10 / 20%:
+| | all 112 | mean miss | labels changed |
+|---|---|---|---|
+| today | 58 / 89 / 111 | 6.48 | |
+| **A. we say modern, the inspector sees a cheap or ordinary finish AND something unfinished -> standard** | 62 / 90 / 111 | 6.12 | 11: 9 closer, 2 farther |
+| B. inspector and our AI discuss each differing label | 56 / 87 / 111 | 6.64 | 12 discussed, 6 changed: 1 closer, 5 farther |
+A without apt_077: 6.12 -> 5.75; 3,000 random sets of 11 modern flats never did as well. Full program live on the 11, old label against new: 0 / 7 / 11 -> 5 / 7 / 11, mean 10.8 -> 6.7,
+9 closer, 2 farther. The 11: [apt_005](https://www.myhome.ge/udzravi-qoneba/iyideba-5-otaxiani-axali-ashenebuli-bina-did-dighomshi-26823123/), [apt_034](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-didubeshi-26861806/), [apt_042](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-nutsubidzis-ferdobze-26759778/), [apt_044](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-dzveli-ashenebuli-bina-saburtaloze-26627126/), [apt_062](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-gldanshi-26856441/), [apt_070](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-muxianshi-26691065/), [apt_080](https://www.myhome.ge/en/pr/26683115/), [apt_093](https://www.myhome.ge/en/pr/26369133/), [apt_098](https://www.myhome.ge/en/pr/26572056/), [apt_118](https://www.myhome.ge/en/pr/26713897/), [apt_120](https://www.myhome.ge/en/pr/23794481/).
+Weak points: the pattern was first seen on these same 112; the two looks (three_ais/checklist.py by Flash, this one by Pro) both name 5 of their 11, so one look is not steady: take
+several looks and a majority. The level alone does not work (the inspector's own level on 12 flats: 4 closer, 8 farther): only finish + unfinished does.
+
+### The photo inspector is in the program (the user's go, 13 Dec 2026, evening)
+
+photos.subject_finish (3 looks by gemini-3.1-pro-preview, photos only) + photos.inspected_level: a flat our photo check calls **modern** is priced as standard when at least 2 looks see a
+cheap/ordinary finish AND something unfinished. Only modern flats are looked at. Used in scripts/blind_test.py (INSPECT_FINISH; answers kept in data/photo_finish_subjects.json) and in
+tools.read_listing; not in the web form, where the person picks the level. The program before it: data/version_test/inspector/src_before. 84 tests pass.
+Full runs: 2026-12-13_1948 (the 112, **the current program's run**) and 2026-12-13_1958_holdout (the 50, the user's go; totals only). Flats within 5 / 10 / 20%, mean miss:
+| | the 112 | mean | the 50 | mean |
+|---|---|---|---|---|
+| before (saved runs) | 58 / 89 / 111 | 6.48 | 18 / 30 / 41 | 11.89 |
+| **now** | **62 / 91 / 111** (55/81/99%) | **6.27** | **19 / 33 / 41** (38/66/82%) | **11.29** |
+| the inspector's own part | 60 / 92 / 111 -> 62 / 91 / 111 | 6.45 -> 6.27 | 18 / 30 / 41 -> 19 / 32 / 41 | 11.89 -> 11.53 |
+It lowered 8 of the 45 modern flats of the 112 (5 closer, 3 farther) and 3 of the 25 of the 50 (3 closer). Own part on the 112: the 8 flats priced again with it off (control.py); on the 50:
+the saved run with only the lowered flats replaced. The rest is run-to-run drift. Smaller than the one-look trial (mean 6.12): 6 of the trial's 11 flats were not confirmed by the three looks.
+**Google's spending limit (Vertex project) was hit during the last control run, 20:05-20:07:** "Spend cap breached" on 7 calls for flats; minutes later Google answered again. The two full runs were complete before that, with no failed call.
+
+### The 20 flats missed by 10-20% after the inspector, and more patterns tried (asked for by the user, 13 Dec 2026, night). Nothing built
+
+data/version_test/misses_10_20 (run 2026-12-13_1948, the 112 only): 11 too high, 9 too low; plus apt_077 +46.6%. Over 10% now 21 (24 before the inspector).
+What the groups have more of (too high / too low / the other 91): building from 2020 or later 1 of 11 / 6 of 9 / 30; old (Soviet) building 4 / 0 / 20; new building whose age the photos do not
+show 3 / 0 / 6; up to 22 m2 per room 0 / 4 / 20; fewer than 15 similar ads 3 / 1 / 2. Each corrected fairly (fitted without the flat itself), none improves the 112 (62 / 91 / 111, 6.27):
+- building age, +-1 to 4%: 59 / 90 / 111, 6.41; random groups do as well 24% of the time (age.py, newness.py). m2 per room: 55 / 90 / 110, 6.32 (rooms.py; link -0.17 today, but +-0 on older runs).
+- 3,132 single facts and pairs of facts: the strongest link is 3.69, luck alone gives 3.52 typically and 4.22 one time in 20 (pairs.py).
+- Do neighbours miss alike (same neighbourhood, street, renovation, the 3-20 most similar flats)? No, correcting by them is worse (near.py).
+- Renovation steps as a share of the area's price instead of fixed dollars: worse (old_reno.py). Repeated ads of one flat among the similar ads: 9%, counting once changes nothing (dup.py).
+- Which bank: TBC 4.5 points above Bank of Georgia (15 and 19 flats, 11% by luck); the two ads that name both have TBC 2-3% higher. Correcting by bank: no gain (banks.py).
+- If the misses were plain scatter, 16 flats would be over 10% and 3 over 15%; real 21 and 10. So the ten over 15% (apt_077, 038, 068, 120, 106, 095 high; 031, 108, 013, 056 low) have causes of their own, not one shared cause.
+
+**data/too_high_12.json** (the user, 13 Dec 2026, night): the 12 flats still 10%+ too high after the inspector, in exactly the form of data/too_high_16.json (same visual descriptions, new prices and AI
+evaluation; made by data/version_test/misses_10_20/make_json.py, which rebuilds the older file field for field). Holds bank values: never publish. apt_118, 006, 044 and 017 left the list.
+Traced one by one (wrong.py): on apt_077, 038 and 068 no similar ad, adjusted, is as low as the bank; apt_038: its closest ads are near the bank, the AI took them (+7.5%), the middle of all 20 did not (+25%);
+apt_033: 4 ads, none over 150 m2 for a 220 m2 flat; apt_041: no inside photos.
+Finished flats priced from unfinished ads (frames.py): not the cause. Adjusted frames come out 1.0% above finished ads; only finished ads: within 5% 62 -> 53-58, mean 6.27 -> 6.57-6.64; a smaller or
+larger add-on (+-50 to 150 $/m2): mean 6.41-7.35. Do not retest.
+
+### Three AI reports (Gemini, ChatGPT, Opus) on data/too_high_12.json, checked and tested on the 112 (asked for by the user, 13 Dec 2026, night). Nothing built
+
+data/version_test/three_reports (claims.py, fixes.py, closer.py; run 2026-12-13_1948, prices before rounding: 58 / 90 / 110, mean 6.29; the 12 too high 17.5, the 91 good ones 4.1, the 9 too low 13.7).
+- **"The fixed 75/25 blend holds back an AI that is right" (all three): true on the 12, false on the 112.** Where the AI is 10%+ below our rules (20 flats) it is nearer the bank on 4, the rules on 16; 5%+ below
+  (42): 11 against 31. AI weight 0 / 15 / 20 / 25 / 30 / 35 / 50 / 75 / 100%: mean 6.82 / 6.43 / 6.32 / **6.29** / 6.30 / 6.35 / 6.66 / 7.47 / 8.60. More AI only when it is lower, when they disagree, when the finish is
+  cheap or dated, or on low confidence: all worse (6.61-7.22).
+- **"Asking prices need a bigger cut" (all three):** -6% is already taken after the AI. -8 / -10 / -12 / -15%: mean 6.61 / 7.46 / 8.58 / 10.72. On the 112 the middle seller asks exactly the bank's figure; 7 ask 12%+ more.
+- "The AI cuts only 2-4% for an attic, a first floor, a duplex": the file does not show that its ads already carry our own adjustments (attic x0.85, floor, size, renovation) and the AI adds to them. Another -5 / -10%: first floors
+  6.50 / 6.98, attic or duplex 6.26 / 6.32 (6 flats), over 140 m2 6.43 / 6.67.
+- Low confidence -3 / -5 / -10%: 6.52 / 6.86 / 8.09; the lower quarter of the ads: 7.45. Edited photos -5%: 6.42 (those 5 flats come out too LOW). Building not identified -5%: 6.46.
+- Not true: the rules use the seller's renovation tag, the old address of apt_106 or the old area of apt_070 (all corrected before pricing); repeated ads are not merged (they are).
+- Weak lead: under 15 similar ads (6 flats) we are +7.3% too high; -5% gives 6.15, but with the cut found fairly it is 6.36: too few flats.
+
+**data/all_112_flats.json** (the user, 13 Dec 2026, night: "give other AIs all 112 and let them figure out"): all 112 with room-by-room photo descriptions written blind by one AI (Gemini Flash, 112 calls), every cut we
+make (the listed factors rebuild 7,410 adjusted ads exactly), prices, the AI's evaluation and instructions (look for patterns in the 75 "find" flats, check on the 37 "check" flats; what was already tested). Made by
+data/version_test/all_112_file (describe.py, build.py). Holds bank values: never publish. The seller's price is left out. When reports come back: check their claims, then test each rule on the 112.
+Two flats have a valuation paper among their photos (apt_002, apt_004); the bank's figure is nowhere in what our photo checks or the AI appraiser wrote, for any of the 112.
+
+**Two AI reports on data/all_112_flats.json checked (13 Dec 2026, night; data/version_test/two_reports_112: claims.py, luck.py, lead.py, repeat.py, where.py).** Nothing goes into the program.
+- *ChatGPT:* numbers right; no rule to add (class unclear, old renovated, low confidence, low level +2.25%: it rejected all four itself). Its "look at the single ads" idea: every ad, cut and weight is already
+  saved. On the 21 big misses the bank's figure lies in the outer quarter of the flat's own adjusted ads on 18 (outside all of them on 5); on the good ones in the middle half on 77 of 91. Our cuts move the ads as
+  much on good flats (10%) as on the misses (11% / 15%), so no single step stands out.
+- *Opus:* one rule (lived-in -1.5%, few old-condition ads +1.5%, ad over 450 characters +1.5%): 6.27 -> 6.02, within 5% 62 -> 66; reproduced exactly. It does not hold:
+  (a) the same search on shuffled misses finds a gain of 0.25 in 15% / 50% / 80% / 100% of tries with 20 / 50 / 100 / 300 ideas; rules found on 4/5 of the flats gain -0.04 on the other 1/5;
+  (b) "lived-in" is chance wording: two more looks by the same AI repeat it on 20 and 22 of 31 flats; alone 6.20 -> 6.27 / 6.26, with 2 of 3 looks agreeing 6.28 (today 6.27);
+  (c) with the size found on other flats: few old ads 6.26, long ad 6.20, all three 6.26. An ad's length is not a fact about the flat, and an owner who uploads a flat has no ad.
+- For any new idea from an AI: shuffle test and a second photo reading first. Don't retest these three signals on the same 112.
+
+- Also checked: averaging the AI appraiser's level over the last 2 / 3 / 4 full runs: mean miss 6.32 / 6.27 / 6.27 against 6.27, within 5% 61 / 63 / 61 against 62. No gain, and no better with a bigger AI weight.
+
+**The real neighbourhood instead of the official one (the user's idea, 13 Dec 2026, night; data/version_test/real_place). Tested on the 112, no gain, nothing in the program.**
+The user: official borders are often wrong (apt_106, Marshal Gelovani 2 "Saburtalo", stands by Vashlijvari). True: on 85 streets (4,355 ads) the ads' own texts mostly name another neighbourhood (Permtserta:
+filed Nutsubidze plateau, sellers say Lisi). Made: words.py (what sellers call each street, mentions.json), judge.py (Gemini Pro names the real neighbourhood of 1,065 streets from the name, the open map, the streets
+around and the sellers' words: 137 moved, 5,217 ads; real.json), flats.py (each of the 112 on its own by house number and ad text, two looks agree on 109), OpenStreetMap house numbers (44,307). No map pins used.
+All versions offline with the same code (scripts/replay.py ads, street table rebuilt, saved AI level 25%), mean miss, within 5/10/20%:
+- official as priced today 6.24, 61/89/111; streets re-filed (high / medium sure) 6.47 / 6.48, 57/87 and 56/86; flats placed one by one 6.39, 59/88; both together 6.45 / 6.46, 56/88 and 55/87;
+- 34 flats near a border, ads of both neighbourhoods 6.79 (apt_106 +15 -> +33, apt_077 +47 -> +60); ads from all streets within 0.5 / 0.8 / 1.2 / 1.8 km (87 flats) 8.9 to 10.7 against 6.9.
+Why: only 4 of the 112 stand elsewhere than where we price them (apt_003, 043, 092, 103) and those were already within 4%; 4 others were already corrected from the ad text (apt_006, 056, 096, 100) and apt_106 is
+priced in Vashlijvari since 11 Dec (+61 -> about +17). Of the 21 big misses none is clearly in the wrong neighbourhood (apt_120: one look says Vedzisi, the other Saburtalo). The street factor already catches part of a wrong filing.
+
+**View, light and main rooms without a window (the user's idea, same night; data/version_test/view_light, two looks by Gemini Flash, only what both agree on). No gain, nothing in the program.** Today 6.27:
+open or outstanding view (45 flats) +2/+3/+5% 6.23/6.23/6.31, size found on other flats 6.40; outstanding only (10) worse at any plus; very light (26) 6.29/6.35/6.52; large windows (67) +2% 6.21, found fairly 6.31;
+dark (3 flats, too few) -3% 6.19, -5% 6.17; bedroom or living room without a window (9) -2/-3/-5% 6.32/6.34/6.43 (we price them 2.4% too LOW, so a minus makes it worse).
+- Then the user: drop the street adjustment and use the real neighbourhood instead? (nostreet.py, the 112, offline, AI level as saved) No. Mean miss at street weight 0 / 25 / 50 (today) / 75 / 100%:
+  official 6.77 / 6.49 / 6.24 / 6.27 / 6.46; flat where it really stands 6.98 / 6.67 / 6.39 / 6.39 / 6.54; flats and ads re-filed 6.89 / 6.62 / 6.45 / 6.45 / 6.61. Within 5%: 61 today, 51-53 without the street.
+  The street adjustment is worth about 0.5 points in every version, and 50% is still the best weight.
+
+**Why the 12 are too high, flat by flat (the user asked, 13 Dec 2026, night; data/version_test/real_place/why_high.py).** One renovation step lower: apt_090 +6.1, 070 +5.8, 093 +4.6, 033 -3.3, 068 +9.2, 041 +9.0 (within 10%);
+054 +10.9, 095 +11.1, 106 +11.7, 120 +14.4, 038 +14.8, 077 +42.0 (not). Under 25 similar ads: 5 of the 12 (033, 038, 068, 095, 120) against 7 of the 91 good ones. apt_077, 038, 068: the bank is under every similar ad.
+apt_041 has one photo, from outside.
+
+**An AI evaluator for every finished flat (the user's idea, 13 Dec 2026, night; data/version_test/evaluator: evaluate.py with the rules fixed before the run, score.py, place.py, look_1..4.json). A LEAD, not in the program: waiting for the user's word.**
+Gemini Pro sees the photos, our level and our reasons, lists weak and strong signs, then says too generous / right / too strict and where the flat stands within its level (weak end, middle, strong end). 92 finished flats, 4 looks.
+- Whole levels fail: it calls 80+ of 92 "right"; both looks agree on 5 raises and 0 cuts (1 closer, 4 farther, 6.27 -> 6.42). It does not see the flats we overprice as overrated.
+- **Place within the level, half a level down or up: looks 1+2 6.27 -> 6.08 (13 closer, 6 farther; 61/93/111); repeated on looks 3+4 alone 6.20 (10 closer, 7 farther; 59/91/111; random as good 8%);
+  when 3 or 4 of the 4 looks agree (written before looks 3+4 came in) 6.07, 16 flats: 12 closer, 4 farther, 61/92/111, random as good 0.8%, size found on other flats 6.10.** Within 5% does not rise (62 -> 61).
+  Steadier on the strong end (8 raised: 7 closer, 1 farther) than on the weak (8 lowered: 5 closer, 3 farther).
+- The level readings already saved (inspector, checklist, strict grades) as a panel: no gain (24 lowered, 12 closer, 12 farther).
+Building it: 4 looks per new flat by Gemini Pro, about 50,000 tokens more a flat; then a full run on the 112 decides (no gain = out).
+- **The same question inside our ORIGINAL photo check (the user: "can't we just add this into the original evaluation, not add a corrector?"; original.py, score_original.py): does NOT help, not built.** Gemini Flash, the
+  program's prompt and 12 photos plus weak/strong signs and the place in the level, 4 looks on the 112. One look, our level kept: 6.34 / 6.56 / 6.36 / 6.46 against 6.27; 3 of 4 looks agreeing 6.50 (16 closer, 21 farther).
+  Level and place both from the new look, as it would run: 6.57 / 6.62 / 6.47 / 6.50; the longer question also changes the level itself on 12-15 of 92 flats (level alone 6.36-6.56). Flash puts 48-58 of 92 flats at an
+  end of their level, the Pro evaluator with 3 of 4 looks only 16 (Flash says the same on 11-13 of those 16). The Pro evaluator with fewer looks: one look 6.17 / 6.18 / 6.19 / 6.28, 2 of 3 looks 6.00-6.15.
+  Open, for the user to decide: ask it inside the second photo check we already have (the inspector, Pro, 3 looks, now only for modern flats) for every finished flat, then a full run on the 112.
+
+### The level-place check with Flash Lite is in the program (the user's go, 13 Dec 2026, night)
+
+photos.subject_place (gemini-3.5-flash-lite, MEDIUM thinking, 4 looks): a finished flat that 3 of 4 looks put at the weak or strong end of its renovation level, none at the other end, is priced half a step that way
+(estimate.subject_renovation, Subject.renovation_place, tool parameter renovation_place). Used in scripts/blind_test.py (LEVEL_PLACE; answers in data/photo_place_subjects.json) and tools.read_listing; not in the web form.
+The program before it: data/version_test/evaluator/before. Scripts: lite.py, score_lite.py, lite_repeat.py, compare.py, control.py, own_part.py, totals_50.py. 86 tests pass.
+Offline on the 112 (6.27, 62/91/111 without it): looks 1-4 6.13, 63/91/111, 5 moved, 5 closer; looks 5-8 6.13, 63/91/111, 7 moved, 6 closer; any 4 of the 8 looks better than without in 70 of 70 mixes. One look alone is not enough (6.15-6.34).
+Full runs, within 5 / 10 / 20% and mean miss (the 50: on the user's order, totals only):
+| | the 112 | mean | the 50 | mean |
+|---|---|---|---|---|
+| before (2026-12-13_1948, _1958_holdout) | 62 / 91 / 111 | 6.27 | 19 / 33 / 41 | 11.29 |
+| **now (2026-12-13_2345, _2357_holdout)** | 56 / 89 / 111 | 6.32 | 20 / 31 / 41 | 11.77 |
+| the check's own part, same run without -> with it | 56 / 89 / 111 -> 56 / 89 / 111 | 6.43 -> 6.32 | 18 / 32 / 41 -> 20 / 31 / 41 | 11.76 -> 11.77 |
+The check moved 5 of the 112 (4 closer, 1 farther). Kept for its own gain on the 112; small.
+**Run-to-run swing:** the 107 flats it did not touch went 60 -> 54 within 5% with the same ads (106 of 107 the same list): the AI appraiser's answer differs a little each time, and flats just inside 5% fall out. So one run's "within 5%" is
+good to about 6 flats, and 62 was partly a lucky run: judge a change by its own part (the changed flats priced with and without it), not by two runs' totals. apt_109 flips between 0.0 and about -9 because the built-on extension
+is read from the research's text, which differs per run (extension True / False / True in the last three).
+**No action needed, only if web search ever comes back:** research.web_search (switched off since 11 Dec 2026 at the user's word) asks for low thinking with model_copy(update={"thinking_level": "low"}), which the installed
+langchain_google_genai ignores (the field is reasoning_effort). It costs nothing today because nothing calls it. Right way: get_model(thinking="low").
+
+### Full test of all 63 locked flats (the user's order, 14 Dec 2026, 00:20). Totals only; nothing changed or chosen because of it
+
+Run 2026-12-14_0020_holdout, current program (with the level-place check). Within 5 / 10 / 20%:
+| | flats | within 5 / 10 / 20% | mean | median |
+|---|---|---|---|---|
+| **all locked** | 63 | 26 / 39 / 51 (41 / 62 / 81%) | 11.89 | 7.60 |
+| the same 50 as before | 50 | 20 / 31 / 41 (40 / 62 / 82%) | 11.65 | 7.65 |
+| the 13 added since | 13 | 6 / 8 / 10 (46 / 62 / 77%) | 12.82 | 7.30 |
+| the 112 (2026-12-13_2345) | 112 | 56 / 89 / 111 (50 / 79 / 99%) | 6.32 | 5.05 |
+With 63 flats "within 5%" is good to about +-12 points (30-54%). The 50 gave the same counts as three quarters of an hour earlier (20 / 31 / 41).
+
+### Steps built too closely around the 112 (asked for by the user, 14 Dec 2026): reviews/overfit_check.md. Nothing changed, waiting for the user's word
+
+The 112 only. 11 steps were made from one or two named flats; 7 of them move no other flat, 3 move one other each and make it worse, only the poor-build check helps others (5 of 5). Each flat priced without the steps made
+from it: 56/89/111 -> 51/82/105, mean 6.32 -> 7.61: the more honest score of the 112. The broad settings all sit at their best value on the 112 (tuned on 4/5: 6.07 there, 7.13 on the fifth left out).
+On the 92 flats no step was made from, only the street level is a sure gain by itself (+0.97 without it); class, poor build and the AI appraiser help together (+1.11 without them and the rest).
+Suggested cut (simpler.py, version B): luxury top floor, no balcony, top floor without lift out; Soviet first floor -5.5% and new-building duplex -11% as the ads say; photo inspector and level place out.
+All 112 57/89/110 6.26 -> 59/86/108 6.68; the 92 others 47/76/91 5.93 -> 50/76/91 6.01: no loss there.
+
+#### The seven steps taken out and run live on the 63 locked flats (the user's order, 14 Dec 2026, 00:43): WORSE, the steps stay
+
+Local branch `without-7-steps` (commit 0b25981, not pushed; worktree data/version_test/simpler_branch; run folder data/version_test/simpler_run with its own blind_results: do NOT take its run for one of the current program).
+Same 63 flats, half an hour after 2026-12-14_0020_holdout. Totals only (data/version_test/overfit/totals_branch.py):
+| within 5 / 10 / 20%, mean, median | the 63 | the 112 (repriced from saved ads, not a live run) |
+|---|---|---|
+| current | 26 / 39 / 51 (41/62/81%), 11.89, 7.60 | 57 / 89 / 110, 6.26 |
+| without the seven | 21 / 36 / 50 (33/57/79%), 12.90, 8.30 | 59 / 86 / 108, 6.68 |
+Mean miss +1.00 (95% +0.23 to +1.83). The 17 flats the seven can change: 13.4 -> 16.3 (5 closer, 12 farther); the other 46: 11.3 -> 11.6 (normal swing).
+Second time (after the ten rules of 13 Dec) that taking rare steps out made flats they were not made from worse. "Moves only its own flat in the 112" does NOT mean a step is overfitted: the 112 hold too few such flats to show it.
+Do not look for which of the seven did it on the locked flats. The overfit advice in reviews/overfit_check.md section 5 is withdrawn.
+
+### What is unusual about the flats we miss (asked for by the user, 14 Dec 2026): reviews/unusual_flats.md. No gain, nothing added
+
+**The 112 only; the user: "strictly ignore the 63 flats data and only make list from 112 apartments". Scripts in data/version_test/unusual load flats through only112.py, which stops at any later key.**
+Gemini Pro named what is unusual on each of the 112 (2 looks, no prices, not told which are missed), grouped into 44 types, 14 with a rule.
+- The 23 missed by over 10% do not have more of it: 61% have a type with no rule, the other 89 79%.
+- 64 possible rules, size learned on the other flats of the type: best +0.126 on the mean, shuffled misses give 0.119 (45% of shuffles do at least as well): chance.
+- The balance of pluses and minuses as one rule: look 1 -0.19 with the miss, look 2 -0.08; left-one-out 6.32 -> 6.38. No gain.
+- What does differ: few similar ads. Under 25 ads 6 of 14 are missed, with more 17 of 98.
+So "unusual flats we have no rule for" is NOT why we miss on the 112. Do not repeat this search.
+
+#### Borrowing ads from other neighbourhoods for flats with few similar ads (the user's yes, 14 Dec 2026; data/version_test/borrow): no gain, nothing added
+
+The 112 only, laid on the live run 2026-12-13_2345 (56/89/111, 6.32). Under 25 usable ads (12 flats when repriced from the saved ads): filled up to 25 with ads of the 5 neighbourhoods closest in price level, each moved to the flat's own level (its own ad and reposts left out). Fixed before any result was seen.
+- **Main version: 55/89/110, 6.45 (+0.12, 95% -0.08 to +0.35); its 12 flats 9.3 -> 10.4, 3 closer, 7 farther.** All 14 other versions (10 closest, same district, whole city; up to 15/40/60/100 ads; every flat) are worse too: 6.39 to 6.96.
+- More sizes from the flat's own neighbourhood (within 50% / 70% instead of 35%) for the same flats: 6.47 / 6.54.
+- Why: the borrowed price is within about 5% of the one from the flat's own few ads, and where it differs it points away from the bank (right direction on 3 of 12). So few ads are NOT what causes these misses; the few ads say the same as many. Do not try again with other radii, districts or sizes.
+- Found on the way, FIXED the same day on the user's word (all ads are used, confidence low, `ads_far_apart` in the result; the poor-building check still skips such old flats; 87 tests pass, 0 of the 112 prices changed; not committed): estimate() crashed ("no median for empty data") when every ad is over 35% from the middle, e.g. only two ads at $1,000 and $2,400 per m2. None of the 112 hits it.

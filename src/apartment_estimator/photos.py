@@ -415,6 +415,155 @@ def subject_build_quality(photo_urls, model, votes=ERA_VOTES):
     return {"poor": len(poor) * 2 > votes, "votes": [x.quality for x in seen], "evidence": pick.evidence}
 
 
+# A second AI as photo inspector (the user, 13 Dec 2026): "modern" covers both a good renovation and a low-cost builder
+# finish. Another model than the program's looks at the photos only, without our label, the text or a price. A flat we
+# call modern is priced as standard when most of three looks see BOTH a cheap or ordinary finish AND something
+# unfinished (loose wires, exposed pipes, no kitchen); one look names other flats than the next, hence the three. Full
+# run on the 112 worked-on flats, without and with it: 60 -> 62 within 5%, 92 -> 91 within 10%, mean miss 6.45 -> 6.27
+# (8 flats lowered: 5 closer, 3 farther). The inspector's own level did not help (4 closer, 8 farther), nor did letting
+# the two AIs discuss it.
+INSPECTOR_MODEL = "google_genai:gemini-3.1-pro-preview"
+INSPECTOR_PHOTOS = 14  # spread over the whole listing
+INSPECTOR_SIZE = 770
+FINISH_VOTES = 3
+INSPECT_PROMPT = """You are a property inspector for a bank in Tbilisi. These are the photos of one flat, numbered from 1 in the order shown. Report only what can be
+seen. Look closely at floors and skirting, wall and ceiling edges, doors, windows, the kitchen units, tiles and plumbing. Tidy furniture, bright lamps
+and edited light are not quality; a lived-in mess is not a defect. Then choose its renovation level, exactly one:
+""" + "\n".join(f"- {k}: {v}" for k, v in LEVELS.items())
+
+
+class Inspection(BaseModel):
+    findings: list[str] = Field(description="Up to 6 short findings, each with the photo number it is seen in: "
+                                            "materials, workmanship, age, wear, anything missing")
+    finish: Literal["cheap", "ordinary", "good", "high-end", "frame", "not shown"] = Field(
+        description="Materials and workmanship, whatever the age. cheap = low-cost builder finish")
+    unfinished: Literal["yes", "no", "not shown"] = Field(
+        description="In a renovated flat: no kitchen, a gap where an appliance belongs, loose wires, exposed pipes or "
+                    "boiler hoses, raw edges")
+    age_of_renovation: Literal["under 3 years", "3-8 years", "over 8 years", "cannot tell"]
+    level: Literal[tuple(LEVELS)]
+
+
+def _smaller(url):
+    """A photo as a data URL, at most INSPECTOR_SIZE pixels on its longer side."""
+    import io
+    from PIL import Image
+    data = base64.b64decode(_download(url).split(",", 1)[1])
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    im.thumbnail((INSPECTOR_SIZE, INSPECTOR_SIZE))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return f"data:image/jpeg;base64,{base64.b64encode(out.getvalue()).decode()}"
+
+
+def inspect_finish(photo_urls, model):
+    """One look of the photo inspector (an Inspection), or None without photos."""
+    urls = list(photo_urls)
+    if len(urls) > INSPECTOR_PHOTOS:
+        urls = [urls[round(i * (len(urls) - 1) / (INSPECTOR_PHOTOS - 1))] for i in range(INSPECTOR_PHOTOS)]
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_smaller, u), urls) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": INSPECT_PROMPT}] + [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    out = model.with_structured_output(Inspection, include_raw=True).invoke([{"role": "user", "content": content}])
+    _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+           getattr(out["raw"], "usage_metadata", None) or {})
+    if out.get("parsing_error") or not out.get("parsed"):
+        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
+    return out["parsed"]
+
+
+def subject_finish(photo_urls, model, votes=FINISH_VOTES):
+    """{"basic": bool, "votes", "findings"}: basic when most of `votes` looks see a cheap or ordinary finish AND
+    something unfinished. None when fewer than two looks could be read: the flat then keeps its level."""
+    import contextvars
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda ctx: ctx.run(_try, lambda u: inspect_finish(u, model), photo_urls),
+                                    contexts) if x]
+    if len(seen) * 2 <= votes:
+        return None
+    hits = [x for x in seen if x.finish in ("cheap", "ordinary") and x.unfinished == "yes"]
+    basic = len(hits) * 2 > votes
+    pick = hits[0] if basic else next((x for x in seen if x not in hits), seen[0])
+    return {"basic": basic, "votes": [f"{x.finish}/{'unfinished' if x.unfinished == 'yes' else 'complete'}" for x in seen],
+            "findings": pick.findings}
+
+
+def inspected_level(level, finish):
+    """The level to price at: a modern flat with a basic, unfinished finish (subject_finish) is standard."""
+    return "standard" if level == "modern" and finish and finish["basic"] else level
+
+
+# Where a finished flat stands within its renovation level (the user, 13 Dec 2026: an AI evaluator for every flat). It
+# sees the photos, our level and our reason, lists the weak and the strong signs, and says whether the flat is at the
+# weak end, in the middle or at the strong end of the level. When 3 of 4 looks name the same end, the flat is priced
+# half a step that way (estimate.subject_renovation). Gemini Flash Lite with medium thinking did as well as Pro
+# (offline on the 112: 6.13 and 6.13 on two sets of looks, Pro 6.07, without it 6.27) and is about four times faster.
+# Changing the whole level on its verdict did not help, nor did asking this inside assess_condition.
+# Full run on the 112 (2026-12-13_2345), its own effect with and without it: mean miss 6.43 -> 6.32, within 5 / 10% the
+# same 56 / 89 (5 flats moved: 4 closer, 1 farther). A small gain, mostly from flats we price too low.
+PLACE_MODEL = "google_genai:gemini-3.5-flash-lite"
+PLACE_THINKING = "medium"
+PLACE_VOTES = 4
+PLACE_NEED = 3
+PLACE_LEVELS = ("premium", "modern", "standard", "old_livable", "needs_full_renovation")
+PLACE_PROMPT = """You check the work of an appraiser at a bank in Tbilisi. These are the photos of one flat. The levels, from best to worst:
+""" + "\n".join(f"- {k}: {LEVELS[k]}" for k in PLACE_LEVELS) + """
+
+Our appraiser wrote: {level}. Reason: {why}
+
+Look for yourself, room by room: floors and skirting, wall and ceiling edges, doors, windows, kitchen units, tiles, plumbing, radiators, and how old the finishes look. Good light, editing, tidy furniture and decoration are not quality; clutter is not a defect.
+List the weak signs and the strong signs first, then decide. Our appraiser is usually right, and errors go both ways: say "too generous" or "too strict" only when the photos clearly show another level."""
+
+
+class Place(BaseModel):
+    weak_signs: list[str] = Field(description="Up to 5 things that speak for a LOWER level: cheap materials, age, "
+                                              "wear, poor workmanship, missing parts, dated taste")
+    strong_signs: list[str] = Field(description="Up to 5 things that speak for a HIGHER level")
+    verdict: Literal["too generous", "right", "too strict"] = Field(
+        description="Our level against what a careful bank appraiser would write down")
+    place_in_level: Literal["weak end", "middle", "strong end"] = Field(
+        description="Against other Tbilisi flats of the level YOU think is right")
+    level: Literal[PLACE_LEVELS]
+    reason: str = Field(description="At most 25 words")
+
+
+def subject_place(photo_urls, level, why, model, votes=PLACE_VOTES):
+    """{"place": "weak end", "strong end" or None, "votes", "reason"} for a finished flat: the end that PLACE_NEED of
+    the looks name. None when the level is not a finished one or too few looks could be read."""
+    import contextvars
+    if level not in PLACE_LEVELS:
+        return None
+    urls = list(photo_urls)
+    if len(urls) > INSPECTOR_PHOTOS:
+        urls = [urls[round(i * (len(urls) - 1) / (INSPECTOR_PHOTOS - 1))] for i in range(INSPECTOR_PHOTOS)]
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_smaller, u), urls) if x]
+    if not images:
+        return None
+    text = PLACE_PROMPT.format(level=level, why=why or "not given")
+
+    def look(n):
+        shown = images[::-1] if n % 2 else images  # every second look sees the photos in the other order
+        content = [{"type": "text", "text": text}] + [{"type": "image_url", "image_url": {"url": i}} for i in shown]
+        out = model.with_structured_output(Place, include_raw=True).invoke([{"role": "user", "content": content}])
+        _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+               getattr(out["raw"], "usage_metadata", None) or {})
+        return out["parsed"]
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
+    if len(seen) < PLACE_NEED:
+        return None
+    named = [x.place_in_level for x in seen]
+    place = next((p for p, other in (("weak end", "strong end"), ("strong end", "weak end"))
+                  if named.count(p) >= PLACE_NEED and other not in named), None)
+    return {"place": place, "votes": named,
+            "reason": next((x.reason for x in seen if x.place_in_level == place), seen[0].reason)}
+
+
 class EraCache(LevelCache):
     """listing id -> {"era", "building_class", "building_shown", "checked"} (data/photo_eras.json)."""
 

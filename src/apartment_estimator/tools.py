@@ -4,7 +4,6 @@ from functools import lru_cache
 import json
 import re
 from pathlib import Path
-from statistics import StatisticsError
 
 from langchain.tools import tool
 
@@ -46,6 +45,16 @@ def vision_model():
     return get_model(timeout=90)
 
 
+@lru_cache
+def inspector_model():
+    return get_model(timeout=240, name=photos.INSPECTOR_MODEL)
+
+
+@lru_cache
+def place_model():
+    return get_model(timeout=240, name=photos.PLACE_MODEL, thinking=photos.PLACE_THINKING)
+
+
 # The AI appraiser (appraiser.py): picks the comparables most like the flat and adjusts them; its figure is blended
 # with the comparables' median. Runs when the caller gives the flat's brief (appraiser_brief).
 APPRAISER = True
@@ -82,12 +91,9 @@ def poor_build_factor(listings, subject, result):
     """A poor-quality new building (from its photos, mostly built 2000-2012) sells between Soviet blocks and proper
     new buildings (the user, 12 Dec 2026): the factor that moves the quote halfway, in logs, to the same flat priced
     from old buildings. Never above 1; None when the old buildings give no price."""
-    try:
-        soviet = estimate([dict(x) for x in listings],
-                          replace(subject, building="old", building_era=None, building_class=None))
-    except StatisticsError:  # the few old flats there disagree too much to give a level
-        return None
-    if not soviet.get("ok"):
+    soviet = estimate([dict(x) for x in listings],
+                      replace(subject, building="old", building_era=None, building_class=None))
+    if not soviet.get("ok") or soviet["ads_far_apart"]:  # none, or the few there disagree too much to give a level
         return None
     return min(1.0, (soviet["asking_level_usd_m2"] / result["asking_level_usd_m2"]) ** 0.5)
 
@@ -123,7 +129,20 @@ def photo_line(listing):
         return f"renovation level from the photos: could not be read ({type(e).__name__})"
     if not seen:
         return "renovation level from the photos: no photos"
-    return f"renovation level from the photos: {seen.level} ({seen.confidence} confidence): {seen.reason}"
+    level, reason = seen.level, seen.reason
+    if level == "modern":  # the photo inspector's second opinion (photos.subject_finish)
+        try:
+            finish = photos.subject_finish(urls, inspector_model())
+        except Exception:
+            finish = None
+        if photos.inspected_level(level, finish) != level:
+            level, reason = "standard", "looks modern, but a basic and unfinished finish: " + "; ".join(finish["findings"])
+    try:  # where it stands within the level (photos.subject_place)
+        place = (photos.subject_place(urls, level, reason, place_model()) or {}).get("place")
+    except Exception:
+        place = None
+    return (f"renovation level from the photos: {level} ({seen.confidence} confidence): {reason}"
+            + (f"\nrenovation_place: {place}" if place else ""))
 
 
 # The AI calls this first when it gets a myhome.ge link: it reads the facts it needs for estimate_price.
@@ -193,7 +212,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                    attic: bool = False, half_basement: bool = False, duplex: bool = False,
                    exclusive_floor: bool = False, outdoor_m2: float | None = None, extension: bool = False,
                    first_floor: str | None = None,
-                   photo_confidence: str | None = None, build_year: int | None = None,
+                   photo_confidence: str | None = None, renovation_place: str | None = None, build_year: int | None = None,
                    legal_status: str | None = None, balcony: bool | None = None, house_number: str | None = None,
                    building_era: str | None = None, building_class: str | None = None,
                    poor_build: bool = False, appraiser_brief: str | None = None, appraiser_photos: list[str] | None = None,
@@ -226,6 +245,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     leave out when none of these is clear.
     photo_confidence: the confidence the photo check gave for the renovation level (high, medium or low), or
     "none" when the photos show no interior; leave out if the photos were not checked.
+    renovation_place: "weak end" or "strong end" of its renovation level, only as read_listing gives it; else leave out.
     build_year, legal_status ("residential" or "commercial") and balcony (true/false): only as the owner or the
     description states them, else leave out. Saved with the quote; commercial status lowers the confidence; no
     balcony (balcony=false) lowers the price of a new-building flat above the first floor (x0.95).
@@ -267,6 +287,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                       complex_name=complex_name, attic=attic, half_basement=half_basement,
                       duplex=duplex, exclusive_floor=exclusive_floor, outdoor_m2=outdoor_m2, extension=extension,
                       first_floor=first_floor if floor == 1 else None, photo_confidence=photo_confidence,
+                      renovation_place=renovation_place if renovation_place in ("weak end", "strong end") else None,
                       build_year=build_year, legal_status=legal_status, balcony=balcony,
                       house_number=str(house_number).strip() or None if house_number else None,
                       building_era=building_era if building_era in photos.ERAS[:-1] else None,
