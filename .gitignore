@@ -17,3 +17,6 @@ data/*
 !data/building_names.json
 !data/first_floor_facts.json
 !data/photo_levels.json
+
+# The bank values of the test flats: never publish
+scripts/bank_figures.py

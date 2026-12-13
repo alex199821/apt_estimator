@@ -20,12 +20,12 @@ photo hashes. Added 28 flats, apt_129-apt_156 (20 saved from ss.ge, 8 from myhom
 `bank_figures.HOLDOUT`: locked, NOT run, never tune on them. First 128 entries unchanged by the rebuild.
 
 Weaker evidence (first left out, then added as apt_160-apt_170):
-- Priced "at the bank valuation", no figure stated: my 26998524 (Mirian Mepe, 55 m2, $74,000), my 26513002 (Varazi, 60 m2,
-  $100,000), ss 37199290 (Grozny 11a, 73 m2, $125,000), ss 36877826 (Brtskinvale 54, 77 m2, $117,000), ss 35853933
-  (Tabidze 41, 187 m2, $198,000), ss 37550095 (100 m2, no street, $255,000).
-- "Valued at", no bank named: ss 37303034 (Permtserta 1, $133,000), ss 37376217 (Petre Iberi, $98,000), ss 37561410
-  (Tsintsadze 1, $155,000).
-- Other: my 26521487 (Okrokana, $106,000: neighbourhood not in URBAN_IDS), ss 37655310 (Tsatskhvebi, $86,000: built in May).
+- Priced "at the bank valuation", no figure stated: my 26998524 (Mirian Mepe, 55 m2), my 26513002 (Varazi, 60 m2),
+  ss 37199290 (Grozny 11a, 73 m2), ss 36877826 (Brtskinvale 54, 77 m2), ss 35853933 (Tabidze 41, 187 m2),
+  ss 37550095 (100 m2, no street).
+- "Valued at", no bank named: ss 37303034 (Permtserta 1), ss 37376217 (Petre Iberi), ss 37561410
+  (Tsintsadze 1).
+- Other: my 26521487 (Okrokana: neighbourhood not in URBAN_IDS), ss 37655310 (Tsatskhvebi: built in May).
 Rejected: valued before renovation or without it (Machavariani 63; ss 36473570, 35122658, 37476195), at the time of an old
 mortgage (ss 36476407), 1+ years old (Mirian Mepe 120 m2, Budapest St 83 m2, my 15019132, ss 33741565, ss 33648822, my
 22329652), garage or attic included (Vazha-Pshavela III-23, Tsabadze), a house (ss 37358986), conflicting facts
@@ -550,8 +550,7 @@ apt_004 −13.5 → −5.9, apt_005 +14.8 → +7.8; none out. (Low-quality kind 
 apart from the runs tuning scripts read. Never change the estimator because of a holdout score.
 `find_bank_valuations.py` on 11 Dec found 50 new listings with a valuation word since 10 Dec 13:46, 14 with a figure:
 13 were reposts of 7 flats already in the set (added to their duplicate_listings: apt_011 ×7, apt_021, apt_048,
-apt_059, apt_083, apt_086, apt_097), 1 new flat: apt_121 (26955370, Didube 53 m², 7/11 old, bank $70,000, ask
-$75,000), the first holdout flat. About one new bank-quoting flat a day on myhome: 30 holdout flats take weeks.
+apt_059, apt_083, apt_086, apt_097), 1 new flat: apt_121 (26955370, Didube 53 m², 7/11 old), the first holdout flat. About one new bank-quoting flat a day on myhome: 30 holdout flats take weeks.
 apt_059's repost 26981205 states "Bank of Georgia valuation: $549,000" (ask $515,000); the answer key has $525,000
 (offered at the bank valuation). Not changed: for the user to decide.
 
