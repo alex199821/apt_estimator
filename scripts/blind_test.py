@@ -385,7 +385,7 @@ def run_one(blind, answer, model):
         research_calls.append("other_listings")
         ll, lf = listed_blind["location"], listed_blind["apartment"]
         return json.dumps(research.other_listings(
-            ll.get("district"), lf["area_m2"], lf["floor"], urban_id=myhome.URBAN_IDS.get(ll["neighbourhood"].lower()),
+            ll.get("district"), lf["area_m2"], lf["floor"], urban_id=myhome.URBAN_IDS.get((ll["neighbourhood"] or "").lower()),
             street_id=ll.get("street_id"), rooms=lf.get("rooms")), ensure_ascii=False)
 
     @tool

@@ -14,7 +14,8 @@ KA_NAMES = {'საბურთალო': 'Saburtalo', 'მთაწმინ�
             'დიდუბე-ჩუღურეთი': 'Didube-Chugureti', 'გლდანი-ნაძალადევი': 'Gldani-Nadzaladevi', 'ისანი-სამგორი': 'Isani-Samgori',
             'დიდი დიღომი': 'Didi digomi', 'დიდუბე': 'Didube', 'ისანი': 'Isani', 'გლდანი': 'Gldani', 'მუხიანი': 'Mukhiani',
             'ნავთლუღი': 'Navtlugi', 'ვაზისუბანი': 'Vazisubani',
-            'ლისის ტბა': 'Lisi lake', 'ჩუღურეთი': 'Chugureti', 'ვაკე': 'Vake'}
+            'ლისის ტბა': 'Lisi lake', 'ჩუღურეთი': 'Chugureti', 'ვაკე': 'Vake',
+            'ივერთუბანი': 'Ivertuban', 'ვარკეთილი': 'Varketili', 'დიღმის მასივი': 'Digomi'}
 KEY = r'შეფას|ბანკ|ლივო|livo|apprais|valu|bank|evaluat'
 
 

@@ -1,6 +1,23 @@
 # Next steps
 
-## Holdout: 50 flats, apt_121-apt_170, NOT run (13 Dec 2026)
+## Holdout: 60 flats, apt_121-apt_180 (13 Dec 2026)
+
+All 60 were run on 13 Dec 2026 (run 2026-12-13_1646_holdout), totals only.
+Never change the program because of any of the 60.
+
+Third search (13 Dec, afternoon), at the user's word: 10 more flats, apt_171-apt_180. Solid: apt_171-apt_175. Weaker
+(`holdout_weak`): apt_176-apt_180. The holdout is now 42 solid and 18 weak.
+- Most had been in the saved candidates all along: the earlier repost filter (size within 8 m2 and the same figure, any floor)
+  hid them. Use area within 1.2 m2 + same floor + same figure, then confirm with photo hashes.
+- myhome.ge phrases re-searched with slices split until none reached the site's 120-result cap: almost nothing new.
+- Removed ss.ge listings still open by direct link (no price), but the site's search hides them; a web search finds some.
+  About 14 such valuations were seen in snippets without a listing ID, so they could not be added.
+- Other property types searched too (flats are sometimes filed as house or hotel); gancxadebebi.ge: two valuations, both from
+  2025, too old; saxliko.ge: none for a flat.
+- brokeri.ge: about 1,000 of its 4,012 pages read (stopped, slow).
+- apt_176: the listing's neighbourhood field is wrong (Sop. Dighomi; really Saburtalo, Vazha-Pshavela II quarter).
+
+### Second search: apt_157-apt_170
 
 Second search the same day, at the user's word: bank names, misspellings (შეპასება, შესაფასა) and all word forms on ss.ge and
 myhome.ge (~4,100 listings' text read), livo.ge (same listings as myhome.ge), all 1,137 makler.ge and 603 place.ge flats for
@@ -1062,8 +1079,7 @@ wardrobe, bank $169k on both (95 vs 90 m²; asks $175k and $159k). Both come out
 **What the misses are made of (run 1635, 13 Dec; asking prices used for diagnosis only).** 102 of the 115 bank figures
 are what the seller's ad says the bank valued it at, 10 more come from the ad in other ways, 3 from the user. The
 seller's own asking price is within 5% of the bank figure on 57 of 115 flats, ours on 52. Of our 63 misses, on 22 our
-figure is within 5% of the asking price. We hold one real appraisal report (livo.ge, 2024). Suggested next: real
-appraisal reports, 20-30 to start, with the appraiser's comparables and adjustments.
+figure is within 5% of the asking price. We hold one real appraisal report (livo.ge, 2024).
 
 ## 13 Dec 2026: detailed listings only, again (the user), run 2026-12-13_0020
 
@@ -1221,3 +1237,137 @@ the user's agreement; no miss was looked at and nothing may be changed from it. 
 | holdout, weak | 12 (apt_165 got no price) | 42 / 50 / 58 / 75% | 5.8 | 12.3 |
 Solid, 95% range: within 5% 22-51%, within 10% 43-76%. So the 112 overstate the accuracy on a new flat: their misses were checked one by one
 and rules built from them. Quote 35% / 59% as the expected accuracy, not 52% / 79%. A new rule needs market evidence, not only the 112.
+
+**Older versions priced on the 50 holdout flats (the user, 13 Dec 2026: "maybe we overengineered it"): the work up to 11 Dec night helped new flats,
+everything since did not.** Four versions were rebuilt by replaying the recorded edits (pricing code and test script end up identical to today's) and run live on
+the same 50; totals only, no miss looked at. Code and results: data/version_test/ (runv.py runs one).
+| version | the 112: within 5 / 10% | 37 solid new flats: within 5 / 10 / 20% | median | mean |
+|---|---|---|---|---|
+| v1, 10 Dec 14:24 (no streets, complexes, building class) | 38 / 62 | 22 / 43 / 76 | 10.6 | 13.9 |
+| v2, 11 Dec 07:11 (+ streets, complexes, first-floor kinds) | 41 / 69 | 27 / 43 / 81 | 10.5 | 13.0 |
+| v3, 11 Dec 23:13 (+ class, research, description facts, AI appraiser, reposts) | 48 / 71 | 35 / 59 / 81 | 8.4 | 11.7 |
+| v4, 13 Dec 02:15 (+ attic, Soviet first floor) | 49 / 74 | 35 / 65 / 81 | 8.4 | 12.1 |
+| now (+ 8 rules of 13 Dec) | 52 / 79 | 35 / 59 / 84 | 8.6 | 11.7 |
+Mean miss on the 37, now minus v1 -2.2 points (95% -4.8 to +0.3), now minus v3 0.0 (-1.6 to +1.3). The 13 Dec rules concern few flats (3 duplexes,
+1 extension, 2 big terraces, 2 low-quality first floors of the 50), so this neither proves nor disproves each one. Stop adding special cases.
+All 50 (solid and weak; apt_165 priced after fixing the crash on a missing neighbourhood in blind_test.py), flats within 3/5/10/20%: v1 4/12/21/38, median 10.7, mean 14.2; v2 8/14/21/40, median 10.8, mean 13.6; v3 10/17/27/40, median 8.5, mean 12.6; v4 11/17/29/40, median 8.5, mean 12.8; now 14/19/29/41, median 8.5, mean 12.0.
+The user wants all 50 in the comparison tables, not only the 37.
+
+### How valuation is really done, against our program (13 Dec 2026, research only, no code changed)
+
+reviews/valuation_practice.md: the comparison table with sources. In short: the same method, evidence (asking prices)
+and bargaining cut as Georgian practice. The break is the National Bank's limit on adjustments (15% each, 25% in all,
+35% if justified): only 41% of our comparables fit it, mostly because of renovation. Three offline tests (the limit,
+weight by closeness, fresher ads; 15 versions) run the same day: none lowered the mean miss on the 112 (6.5%; bank limit
+7.1%, only the 5 closest 8.6%), nor on two earlier runs, nor on 3,000 market ads. Not built: do not retest.
+The same 15 versions on the 50 (asked for by the user, totals only): mean miss 12.0% today, best version 11.9%, only the
+5 closest 14.4%; no version better than luck. Scripts in data/version_test/three_tests.
+
+### A limit on stacked luxury increases: tested, NOT built (13 Dec 2026, asked for by the user)
+
+Increases that can stack: complex (x1.15 asks or more), building class (business x1.036, premium x1.15), premium renovation.
+Scripts: data/version_test/luxury_limit.
+- **The 112:** only one flat, apt_063, has all of them (+49%) and it misses by 0.8%. Limits make it worse: -13.0% (limit 1.25),
+  -7.9% (1.35), -3.4% (no class increase in a complex).
+- **Market ads in complexes that get the increase, class known from photos (27 ads, 14 complexes; whole complex premium
+  counted, since these are asks):** all increases: lean -7.6%, mean miss 13.9%; without the class increase: -12.6%, 18.0%.
+  Luxury flats already come out too cheap, so a limit goes the wrong way.
+
+### RULE (the user, 13 Dec 2026): the set-aside flats only measure
+
+Never study them one by one, never change the program because of them, and never keep notes about what they show: only totals. Findings
+made on them that day were deleted at the user's word, and the fix and the ideas that came from them were dropped: do not bring them back.
+Ideas must come from the 112, market ads or outside research.
+
+### Waiting: the user fills in the 112 (13 Dec 2026)
+
+Same page, now for the 112 (`scripts/hand_facts.py`, launch.json "fill-in"); answers in data/hand_facts_112.json. The first 36 = our 23
+misses over 10% mixed evenly with 13 good ones. New buttons: exact spot, light and windows, view, room
+layout, each worse / usual / better than the neighbourhood.
+When they are in: (1) price with our facts and theirs on one frozen market (scripts/hand_facts_test.py), (2) see which answers explain our misses better than shuffled answers or one flat change of the price would,
+(3) turn those into general rules, checked on market ads where possible, (4) keep what makes the 112 better, then one full run of
+112 + 50. Needs the Google sign-in. Nothing from the 50 may be used.
+
+#### First 21 of the 112 checked (13 Dec 2026, no AI appraiser; data/version_test/hand_facts/signal.py)
+
+The typed facts explain misses here: mean 12.5 -> 9.7%, within 5/10/20% 4/8/19 -> 8/13/19 of 21. Larger misses (13) 17.1 -> 12.5, the
+8 good ones 5.1 -> 5.2. Against shuffled answers: renovation 0.9%, building quality 3.3%, age 0.2% by chance (not corrected for trying six
+answers). Where the user rates the renovation lower than our photos (9 flats) we price 11.1% too high, elsewhere 3.9% too low: the lead
+to follow is the photo check calling ordinary renovations "modern". Spot: better -13.7 (3 flats), usual +7.7, worse +8.4, 12% by chance:
+needs more answers. Light, view, layout: nothing so far.
+apt_056: "Modern" taken back to white frame (the ad says green frame). Its Lisi location, apt_120's attic and apt_104's penthouse were
+already priced that way. User asked to go on to 36, quickest fields first.
+
+#### "Rate renovations like the user" tested on all 112: NOT built (13 Dec 2026, data/version_test/learned_112/strict.py)
+
+The strict re-reading saved earlier (data/photo_grades_subjects.json) agrees with the user on 9 of 14 flats, ours on 5. With it, 24 flats go from
+modern to ordinary. No AI appraiser, one frozen market, within 5/10/20% and mean miss: today 50/78/97, 7.04; ordinary at -50 $/m2
+50/78/98, 6.88; at -100 52/75/98, 6.81; every level re-read 51/75/98, 6.84. Nothing beyond noise, within 10% falls.
+**The signal in the first 21 came from how the page picks flats:** it starts with our larger misses, 16 of 23 of them priced too high, so any
+answer that lowers a price looked right. Of the 24 flats, the 5 the user had filled in lean +21.5%, the 19 others +0.4%: there is nothing to
+correct, and lowering those 19 makes them worse (7.0 -> 7.3). The chance test in signal.py cannot see this. Any rule from these forms
+must be checked on flats that were not picked for their miss.
+
+### All 60 set-aside flats run live (the user's go, 13 Dec 2026, run 2026-12-13_1646_holdout). Program unchanged. Totals only, no miss looked at
+
+| | flats | within 3 / 5 / 10 / 20% | median | mean |
+|---|---|---|---|---|
+| all 60 | 60 | 22 / 32 / 58 / 82% | 7.9 | 12.1 |
+| the 50 now | 50 | 26 / 36 / 60 / 82% | 7.8 | 11.9 |
+| the 50 at 03:59 | 50 | 28 / 38 / 58 / 82% | 8.5 | 12.0 |
+| 10 new (apt_171-180) | 10 | 0 / 10 / 50 / 80% | 9.7 | 13.0 |
+| the 112 | 112 | 33 / 52 / 79 / 99% | 4.9 | 6.5 |
+Same flat in both runs: median change 0.8 points, never over 5. Five of the 10 new ones are weak (`holdout_weak`): mean 17.3 against 8.7.
+
+### Suggestions from the appraisal research (13 Dec 2026, asked for by the user). Nothing built yet
+
+RULE (the user, 13 Dec 2026): test ideas on the 112, not on the 31,000 myhome.ge ads.
+Where the 112 miss (data/version_test/ideas_112/where.py; the ask is used only to diagnose):
+- "modern" renovation, 45 flats: 40% within 5%, mean miss 7.8, against 5.6 for the other 67 (4% chance of luck). All 45 carry one label.
+- Of the 54 misses over 5%: in 17 the bank is near the seller's price and only we are far off (mean 13.7; 14 of 17 too high; 12 of
+  17 "modern"); in 10 we are near the seller and the bank is far from both; 17 in between; 10 all apart.
+- If those 17 became as accurate as the other 95: 61 / 86 / 100% within 5 / 10 / 20% (today 52 / 79 / 99). That is the most this group can give.
+- The 17: [apt_077](https://www.myhome.ge/en/pr/25241541/) +46.6, [apt_038](https://www.myhome.ge/udzravi-qoneba/iyideba-1-otaxiani-dzveli-ashenebuli-bina-vakeshi-26851909/) +20.0, [apt_093](https://www.myhome.ge/en/pr/26369133/) +18.8, [apt_031](https://www.myhome.ge/udzravi-qoneba/iyideba-4-otaxiani-axali-ashenebuli-bina-dighmis-masivshi-26867291/) -18.4, [apt_106](https://www.myhome.ge/en/pr/26714679/) +16.3, [apt_118](https://www.myhome.ge/en/pr/26713897/) +16.3, [apt_090](https://www.myhome.ge/en/pr/26866716/) +13.4, [apt_033](https://www.myhome.ge/udzravi-qoneba/iyideba-5-otaxiani-dzveli-ashenebuli-bina-temqaze-26862461/) +12.9, [apt_017](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-vazisubanshi-26939404/) +11.0, [apt_070](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-muxianshi-26691065/) +10.7, [apt_039](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-did-dighomshi-26853250/) +8.9, [apt_042](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-nutsubidzis-ferdobze-26759778/) +8.5, [apt_069](https://www.myhome.ge/udzravi-qoneba/iyideba-2-otaxiani-axali-ashenebuli-bina-chughuretshi-26358622/) -7.3, [apt_012](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-didubeshi-26156351/) +7.0, [apt_075](https://www.myhome.ge/en/pr/24875227/) -6.5, [apt_098](https://www.myhome.ge/en/pr/26572056/) +5.6, [apt_022](https://www.myhome.ge/udzravi-qoneba/iyideba-3-otaxiani-axali-ashenebuli-bina-vashlijvarshi-26083148/) +5.2.
+Suggested, in order:
+1. Compare the renovation side by side with the comparables' photos, same room with same room (better / same / worse), instead of one label.
+   Study (arxiv 1707.05489, table 2): photos judged by comparison took the typical miss from 8.0% to 5.8% (1,000 US houses). JERER 2023
+   (10.1108/JERER-11-2022-0036): pairwise-judged bathrooms, only a small gain. Our earlier photo tries failed: strict labels, "tasteless" label, AI
+   appraiser with 3 small photos per flat. None judged room against room.
+2. (Dropped: more bank appraisal reports. The user, 13 Dec 2026: we do not have them and will not have them. NEVER suggest or ask for them.)
+3. The registry extract from the owner (13 GEL): the bank's appraiser works from the registered area (order 84/04, art. 4). Cannot be tested on the 112
+   without extracts.
+Tried the same day, no gain, do not retest: a model learned from 21,154 ads (data/version_test/ideas_112/learn.py), alone 39 / 62 / 90%; mixed in at 15%
+54 / 81 / 98%, at 25% 47 / 79 / 98%; ad text adds nothing. More signs of confidence (agreement of methods, spread): they do not separate good from bad
+quotes (agree.py). High confidence today: 30 flats, 53% within 5%, 90% within 10%. Streets with few ads (32 flats) miss 6.6 against 6.4: more ads would not help.
+
+#### Suggestion 1 tested on the 112: NOT built (13 Dec 2026, data/version_test/room_by_room)
+
+Gemini Flash saw each finished flat's photos next to up to 10 comparables' (same room with same room, blind to which is ours, to prices and
+labels): 84 flats, 834 pairs, 13 min, 14M input tokens. The answers are steady (asked the other way round: 33 of 40 the same, none opposite) and
+real (one step better = +5.9% of the asking price), but they do not bring us nearer to the bank. Rule written before the run:
+| | within 5 / 10 / 20% | median | mean |
+|---|---|---|---|
+| today | 52 / 79 / 99% | 4.9 | 6.48 |
+| side by side | 50 / 79 / 98% | 5.0 | 6.63 |
+| a quarter of its move | 53 / 79 / 98% | 4.9 | 6.47 |
+The 45 "modern" flats: mean 7.79 -> 7.74. Kitchen and bathroom only, furniture, clear photos only, big moves only, priced straight from the 10
+compared flats: none better (more.py). The 17 flats only we miss: 13.8 -> 12.8 on the 16 compared. So the renovation label is not why we miss:
+do not retest photo judging. Next ideas must use only what we have.
+
+### Appraised the way a Livo appraiser does it: the 112 and the 50 (asked for by the user, 13 Dec 2026). Not built
+
+data/version_test/livo_style (appraise.py, score.py, totals.txt). The AI sees the flat's photos and the 12 nearest ads with photos, rejects bad ads, keeps 3,
+adjusts each (at most 15% each, 30% in all), weighs them; -5% bargaining. Instructions written on six of the 112 and not tuned. The 50: totals only.
+| within 5 / 10 / 20%, median, mean | 112 (111 priced) | 50 |
+|---|---|---|
+| program today | 51 / 79 / 99%, 4.9, 6.5 | 36 / 60 / 82%, 7.8, 11.9 |
+| Livo-style | 26 / 57 / 89%, 7.8, 10.1 | 32 / 62 / 88%, 8.0, 11.3 |
+Reading: an untuned method scores about the same on both groups, so the 50 are not much harder; our lead on the 112 (mean -3.6, 95% -5.2 to -2.1) is gone on
+the 50 (+0.6, -3.3 to +4.4). Most likely our rules fit the 112 more than they fit new flats. The 112 score overstates us. Mixing the two must NOT be chosen from the
+50; on the 112 a 25% mix is worse (mean 6.8).
+
+### Which pricing rules rest on only a few flats (asked for by the user, 13 Dec 2026): reviews/rule_check.md. Nothing changed
+
+26 rules switched off one by one on the 112. 19 of them move 8 flats or fewer, 37 flats in all; those 37 miss by 4.8% on average, the other 75 by 7.3%.
+Without all 19: 43 / 67 / 94% within 5 / 10 / 20%, mean 8.7. Most of the 19 are measured on market ads; 10 are not, or only weakly. Only one does not
+help the 112: the extra x0.95 for a top floor without a lift (6 flats, closer on 2, farther on 4; never measured). Suggested to the user: remove that one.
