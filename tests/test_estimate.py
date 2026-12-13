@@ -93,21 +93,6 @@ def test_an_attic_or_half_basement_flat_is_priced_below_its_floor():
     assert low["neighbourhood_level_usd_m2"] == round(first["neighbourhood_level_usd_m2"] * HALF_BASEMENT_FACTOR)
 
 
-def test_no_balcony_lowers_a_new_flat_above_the_first_floor_only():
-    from apartment_estimator.estimate import NO_BALCONY_FACTOR, no_balcony_factor
-    flat = {"id": 10, "area": 60, "floor": 3, "total_floors": 10, "status_id": 2, "street_id": 1, "condition_id": 1,
-            "price": {"2": {"price_total": 120000, "price_square": 2000}}}
-    base = estimate([flat], Subject(60, 3, 10, "new", "new"))
-    none = estimate([flat], Subject(60, 3, 10, "new", "new", balcony=False))
-    has = estimate([flat], Subject(60, 3, 10, "new", "new", balcony=True))
-    assert none["neighbourhood_level_usd_m2"] == round(base["neighbourhood_level_usd_m2"] * NO_BALCONY_FACTOR)
-    assert none["no_balcony_factor"] == NO_BALCONY_FACTOR and has["no_balcony_factor"] == 1.0
-    assert has["neighbourhood_level_usd_m2"] == base["neighbourhood_level_usd_m2"]
-    for subject in (Subject(60, 3, 10, "old", "new", balcony=False), Subject(60, 1, 10, "new", "new", balcony=False),
-                    Subject(60, 1, 10, "new", "new", balcony=False, half_basement=True)):
-        assert no_balcony_factor(subject) == 1.0
-
-
 def test_a_first_floor_is_priced_by_its_kind(monkeypatch):
     from apartment_estimator import estimate as E
     monkeypatch.setattr(E, "FIRST_FLOOR_KINDS", {"italian_yard": {"old": 0.87, "new": 0.9}})
@@ -148,26 +133,22 @@ def test_a_black_frame_is_priced_from_black_frames_when_there_are_enough():
     assert E.estimate(black + renovated, Subject(60, 3, 10, "new", "modern"))["comparables_used"] == 16
 
 
-def test_a_first_floor_in_a_soviet_block_gets_at_least_its_own_cut():
+def test_a_first_floor_in_a_soviet_block_is_priced_by_its_kind():
     from apartment_estimator import estimate as E
     f = lambda floors, building="old", floor=1, **kw: E.subject_floor_factor(Subject(60, floor, floors, building, "new", **kw))
-    assert f(9, first_floor="normal") == f(5) == E.SOVIET_FIRST_FLOOR
-    assert f(9, first_floor="low_quality") == 0.89  # a deeper cut by its kind stays
-    assert f(2, first_floor="normal") == 0.98  # a low old house is not a Soviet block
+    assert f(9, first_floor="normal") == 0.98 and f(5) == E.MARKET_FIRST_FLOOR
+    assert f(9, first_floor="low_quality") == 0.89
     assert f(9, "new", first_floor="normal") == 0.92
     assert f(9, floor=3) == 1.0
 
 
-def test_a_soviet_duplex_is_cut_and_a_luxury_top_floor_is_not():
+def test_a_soviet_duplex_is_cut_and_every_top_floor_is_alike():
     from apartment_estimator import estimate as E
     f = lambda *a, **kw: Subject(200, *a, "new", **kw)
     assert E.duplex_factor(f(8, 9, "old", duplex=True)) == E.DUPLEX_FACTOR
     assert E.duplex_factor(f(8, 9, "new", duplex=True)) == E.duplex_factor(f(1, 2, "old", duplex=True)) == 1.0
     own = f(11, 11, "new", building_class="business", exclusive_floor=True)
-    assert E.subject_floor_factor(own) == 1.0 and E.subject_class(own) == "premium"
-    plain = f(11, 11, "new", building_class="business")  # an ordinary top floor, whatever the ad calls it
-    assert E.subject_floor_factor(plain) == 0.97 and E.subject_class(plain) == "business"
-    assert E.subject_class(f(11, 11, "new", building_class="economy", exclusive_floor=True)) == "economy"
+    assert E.subject_floor_factor(own) == E.subject_floor_factor(f(5, 5, "old", no_elevator=True)) == 0.97
 
 
 def test_a_low_quality_first_floor_is_read_from_the_photos():
@@ -228,10 +209,7 @@ def test_owner_facts_are_kept_and_commercial_status_lowers_the_confidence():
                                      build_year=2020, legal_status="commercial", balcony=False))
     assert owner["owner_facts"] == {"build_year": 2020, "legal_status": "commercial", "balcony": False,
                                     "house_number": None}
-    assert abs(owner["asking_level_usd_m2"] - plain["asking_level_usd_m2"] * E.NO_BALCONY_FACTOR) <= 1  # only no balcony
-    year_status = E.estimate(many, Subject(60, 3, 10, "new", "modern", street_id=1, photo_confidence="high",
-                                           build_year=2020, legal_status="commercial"))
-    assert year_status["bank_appraisal"] == plain["bank_appraisal"]  # saved, not priced
+    assert owner["bank_appraisal"] == plain["bank_appraisal"]  # saved, not priced
     assert "commercial_status" in [p["code"] for p in owner["confidence_problems"]]
     assert len(owner["confidence_problems"]) == len(plain["confidence_problems"]) + 1
 
@@ -297,28 +275,3 @@ def test_a_2013_2019_building_is_priced_up_on_the_subject_only():
     plain = estimate([flat], Subject(60, 3, 10, "new", "new", building_era="2020 or later"))
     mid = estimate([flat], Subject(60, 3, 10, "new", "new", building_era="2013-2019"))
     assert mid["asking_level_usd_m2"] == round(plain["asking_level_usd_m2"] * SUBJECT_ERA_FACTOR["2013-2019"])
-
-
-def _priced(i, status_id, per_m2):
-    return {"id": i, "area": 60 + i / 10, "floor": 3, "total_floors": 10, "status_id": status_id, "street_id": 1,
-            "condition_id": 1, "price": {"2": {"price_total": per_m2 * 60 + i, "price_square": per_m2}}}
-
-
-def test_a_poor_quality_new_building_is_priced_halfway_to_old_buildings():
-    from apartment_estimator.tools import poor_build_factor
-    subject = Subject(60, 3, 10, "new", "new")
-    listings = [_priced(i, 2, 2000) for i in range(1, 6)] + [_priced(i, 1, 1400) for i in range(11, 16)]
-    new = estimate(listings, subject)
-    old = estimate(listings, Subject(60, 3, 10, "old", "new"))
-    factor = poor_build_factor(listings, subject, new)
-    assert old["asking_level_usd_m2"] < new["asking_level_usd_m2"] * factor < new["asking_level_usd_m2"]
-    assert factor == pytest.approx((old["asking_level_usd_m2"] / new["asking_level_usd_m2"]) ** 0.5)
-
-
-def test_a_poor_quality_new_building_never_goes_up_and_needs_old_buildings():
-    from apartment_estimator.tools import poor_build_factor
-    subject = Subject(60, 3, 10, "new", "new")
-    news = [_priced(i, 2, 1400) for i in range(1, 6)]
-    dear_old = [_priced(i, 1, 2000) for i in range(11, 16)]
-    assert poor_build_factor(news + dear_old, subject, estimate(news + dear_old, subject)) == 1.0
-    assert poor_build_factor(news, subject, estimate(news, subject)) is None

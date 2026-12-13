@@ -65,13 +65,3 @@ def test_the_subjects_own_listing_and_reposts_never_set_its_complex_level():
     s = Subject(160, 3, 5, "new", "new", complex_name="Lisi Veranda", exclude_ids={1}, own_listings=[own])
     c = complexes.complex_level(s)
     assert c["listings"] == 2                                     # 1 is its own, 2 a repost (same m2 and price)
-
-
-def test_the_complex_factor_replaces_the_street_factor():
-    flat = {"id": 10, "area": 140, "floor": 3, "total_floors": 5, "status_id": 2, "street_id": 6, "condition_id": 1,
-            "price": {"2": {"price_total": 280000, "price_square": 2000}}}
-    r = estimate([flat], Subject(140, 3, 5, "new", "new", urban_id=70, street_id=5, complex_name="Lisi Veranda"))
-    assert r["complex"]["applied"] and r["neighbourhood_level_usd_m2"] == 2000
-    assert r["asking_level_usd_m2"] == round(2000 * r["complex"]["factor"])
-    plain = estimate([flat], Subject(140, 3, 5, "new", "new", urban_id=70, street_id=5))
-    assert plain["complex"] is None and plain["asking_level_usd_m2"] == 2000

@@ -208,7 +208,7 @@ def quote(form):
     closest = sorted((c for c in r["comparables"] if not c["outlier"]), key=lambda c: abs(c["adjusted_usd_m2"] - level))
     out |= {k: r[k] for k in ("bank_appraisal", "bank_appraisal_range", "likely_sale", "liquidation", "confidence",
                               "confidence_problems", "comparables_used", "listings_read", "same_street_comparables",
-                              "asking_level_usd_m2", "neighbourhood_level_usd_m2", "street_level", "complex")}
+                              "asking_level_usd_m2", "neighbourhood_level_usd_m2", "street_level")}
     out["closest"] = closest[:10]
     out["summary"] = summary
     if f["bank_figure"]:

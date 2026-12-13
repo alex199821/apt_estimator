@@ -6,8 +6,7 @@ Steps (the "Tbilisi Apartment Estimator - Data & Algorithm Notes" doc explains e
 2. Merge duplicates: one flat is often posted many times, by several agents, under different street IDs.
 3. Bring each comparable to the subject: renovation as $/m2 (not %); floor, size and studio as factors.
 4. Drop comparables more than 35% from the median on either side, take the median of the rest; then move it
-   toward the subject's street, which can ask well above or below its neighbourhood (streets.py), or, for a
-   flat in a complex that asks 15%+ above its neighbourhood, toward that complex (complexes.py).
+   toward the subject's street, which can ask well above or below its neighbourhood (streets.py).
 5. Three prices: bank-appraisal level (median x m2 x APPRAISAL_FACTOR; BANK_FIRST_FLOOR is now 1.0),
    likely sale price (a share of the bank level), liquidation (sell within ~a week: a share of the likely sale
    price).
@@ -18,7 +17,6 @@ import math
 import re
 import statistics as st
 
-from apartment_estimator.complexes import complex_level
 from apartment_estimator.streets import street_level
 
 # myhome condition_id (from the listing's own page): 1 newly renovated, 2 old renovated,
@@ -41,9 +39,10 @@ RENOVATION_USD_M2 = {"new": 0, "old": -200, "white": -400, "black": -600}
 # The subject's level from its photos (photos.LEVELS), finer than the site's labels that comparables carry.
 # Comparables labelled "new" are mostly standard-to-modern flats, "old" mostly old-but-livable ones.
 # Starting guesses, 9 Dec 2026: fit them on the blind test.
+# Ten rules that rested on 1-6 test flats and weak evidence were taken out on 13 Dec 2026 (reviews/rule_check.md).
 RENOVATION_USD_M2.update({
-    "ruined": -550, "needs_full_renovation": -350, "old_livable": -200, "standard": -100, "modern": 0,
-    "premium": 150, "in_progress": -300, "white_frame": -400, "black_frame": -600,
+    "ruined": -550, "needs_full_renovation": -200, "old_livable": -200, "standard": -100, "modern": 0,
+    "premium": 0, "in_progress": -400, "white_frame": -400, "black_frame": -600,
 })
 
 # Words in a listing's text, when its page gives no condition (Georgian and English).
@@ -131,7 +130,7 @@ class Subject:
     first_floor: str | None = None  # on a first floor, its kind (FIRST_FLOOR_KINDS): from the description and photos
     photo_confidence: str | None = None  # the photo check of the renovation: high, medium, low; "none" = not shown
     # Facts only the owner can give (the user, 11 Dec 2026: "some info we lack can be asked from the user").
-    # Saved with every quote. Only "no balcony" is priced (NO_BALCONY_FACTOR). Age: on the 13 test flats whose build
+    # Saved with every quote, not priced. Age: on the 13 test flats whose build
     # year could be found it did not explain the misses, and the comparables nearby already carry it. Commercial
     # status: stated in 3 of ~30,000 crawl listings after reposts (nothing to measure); it lowers the confidence.
     build_year: int | None = None    # the year the building was finished
@@ -221,14 +220,6 @@ ATTIC_FACTOR = 0.85
 # on 11 Dec 2026 on the full crawl from the listing texts. A "high" first floor asks about the same as any other
 # (+0% old, +2% new): no factor for it.
 HALF_BASEMENT_FACTOR = 0.82
-# A flat in a new building, above the first floor, that has no balcony (the owner or the research says so). Measured
-# on 11 Dec 2026 on the full crawl (scripts/measure_owner_facts.py): new-building listings whose text says "no balcony"
-# ask -5% to -7% against those that mention one, in the same neighbourhood, condition and size band (floor 2+, 16
-# listings, 95% -16% to +4%; all floors -9% after the street's level, 23). The bank leans the same way: of the test
-# flats, both such flats are priced too high (apt_042 +18.8%, apt_110 +15.0%). Old buildings: no factor (+7%, 20
-# listings, wide: there a missing balcony is often one glazed into the rooms, so its m2 are already in the area).
-# First floors and half-basements rarely have one and are priced by their own kind.
-NO_BALCONY_FACTOR = 0.95
 # What kind of first floor it is (the user, 11 Dec 2026: in a Soviet block a minus, onto a dark Italian yard a big
 # minus, with its own garden or terrace neutral or a plus). Each replaces MARKET_FIRST_FLOOR for the subject, by
 # building type. Measured on 11 Dec 2026 against the middle floors of the same neighbourhood, building type,
@@ -252,20 +243,15 @@ FIRST_FLOOR_KINDS = {
     # 95% -36 to -19). Measured 11 Dec 2026 on the 508 judged first floors (scratch quality.py).
     "low_quality": {"old": 0.89, "new": 0.76},
 }
-# A first floor in a Soviet block (old building of 5+ floors; the user, 13 Dec 2026: it gets its own cut, and an
-# Italian-yard house is not one) is cut at least this much, whatever its photos show. The market asks -5.5% there
-# (399 first floors, 95% -7.4 to -3.2; Saburtalo -9%, Vake -10%, about 0 in Gldani and Varketili); the bank cuts more.
-# On the last 4 full runs: the same flats within 5%, a slightly lower mean miss in each (apt_095 +27 -> +17%).
-SOVIET_MIN_FLOORS = 5
-SOVIET_FIRST_FLOOR = 0.90
+SOVIET_MIN_FLOORS = 5  # an old building of this many floors is a Soviet block
 
 
-def floor_factor(floor, total_floors, no_elevator=False):
+def floor_factor(floor, total_floors):
     """Asking-price factor of a floor (the market's, for comparables and the subject alike)."""
     if floor == 1:
         return MARKET_FIRST_FLOOR
     if total_floors and floor == total_floors:
-        return 0.97 * (0.95 if no_elevator else 1.0)  # top floor; without a lift, worse
+        return 0.97  # top floor
     return 1.0
 
 
@@ -342,7 +328,7 @@ def text_first_floor_kind(facts):
 # apt_055 (+5 -> -17%) and apt_003 (-1 -> -16%).
 OLD_ERAS = ("before 2000", "2000-2012")
 ERA_SAME_MIN = None  # off; a number turns on same-era comparables for older buildings
-CLASS_FACTOR = {"economy": 0.93, "business": 1.036, "premium": 1.15}
+CLASS_FACTOR = {"economy": 0.93, "business": 1.036}
 # Buildings finished 2013-2019 (era from the photos) came out low against their own asking prices: on 1,962 market
 # listings with a photo era, each priced from its neighbourhood's comparables like a quote (11 Dec 2026, night,
 # scratch era_market_check.py), renovated flats in 2013-2019 buildings came out -3.7% (193 listings) against -0.7%
@@ -354,12 +340,6 @@ SUBJECT_ERA_FACTOR = {"2013-2019": 1.03}
 def building_factor(era, building_class):
     """A new building's asking-price factor against its neighbourhood's mix, from its class (era not priced)."""
     return CLASS_FACTOR.get(building_class, 1.0)
-
-
-def no_balcony_factor(subject):
-    """NO_BALCONY_FACTOR for a new-building flat above the first floor stated to have no balcony, else 1."""
-    return (NO_BALCONY_FACTOR if subject.balcony is False and subject.building == "new" and subject.floor >= 2
-            and not subject.half_basement else 1.0)
 
 
 # A duplex in a Soviet block (old building of 5+ floors; the user, 13 Dec 2026, from apt_033) asks -8.4% against flats
@@ -396,31 +376,12 @@ def extension_factor(subject):
             and (subject.total_floors or 0) >= SOVIET_MIN_FLOORS else 1.0)
 
 
-def is_luxury_top(subject):
-    """A top floor with its whole floor or a lift to itself, in a new business or premium building: priced as premium
-    class and without the top floor's cut. The user's rule (13 Dec 2026, from apt_104), not a market measurement:
-    flats merely called penthouses ask no more per m2 (150 m2 and up -14%, 62 listings), and only 13 listings say
-    they have the whole floor, too few and too mixed to measure."""
-    return (subject.exclusive_floor and subject.building == "new" and subject.floor == subject.total_floors
-            and subject.building_class in ("business", "premium"))
-
-
-def subject_class(subject):
-    return "premium" if is_luxury_top(subject) else subject.building_class
-
-
 def subject_floor_factor(subject):
     """The subject's floor factor: an attic's own, or its first-floor kind when known (a half-basement keeps its own)."""
     if subject.attic:
         return ATTIC_FACTOR
-    if is_luxury_top(subject):
-        return 1.0
     factor = kind_factor(subject.first_floor, subject.building) if subject.floor == 1 and not subject.half_basement else None
-    factor = factor or floor_factor(subject.floor, subject.total_floors, subject.no_elevator)
-    if (subject.floor == 1 and not subject.half_basement and subject.building == "old"
-            and (subject.total_floors or 0) >= SOVIET_MIN_FLOORS):
-        return min(factor, SOVIET_FIRST_FLOOR)
-    return factor
+    return factor or floor_factor(subject.floor, subject.total_floors)
 
 
 def why_not_comparable(listing, subject):
@@ -544,13 +505,13 @@ def adjust(listing, subject):
     """The comparable's asking $/m2, as if it were the subject (its renovation, floor, size and studio)."""
     _, per_m2 = usd(listing)
     renovated = per_m2 - RENOVATION_USD_M2[condition_of(listing)] + RENOVATION_USD_M2[subject.condition]
-    era = (building_factor(subject.building_era, subject_class(subject))
+    era = (building_factor(subject.building_era, subject.building_class)
            * SUBJECT_ERA_FACTOR.get(subject.building_era, 1.0)
            / building_factor(listing.get("era"), listing.get("building_class"))
            if subject.building == "new" and (subject.building_era or subject.building_class) else 1.0)
     floor = (subject_floor_factor(subject)
              * (HALF_BASEMENT_FACTOR if subject.half_basement else 1.0) * duplex_factor(subject)
-             * terrace_factor(subject) * extension_factor(subject) * no_balcony_factor(subject) / listing_floor_factor(listing))
+             * terrace_factor(subject) * extension_factor(subject) / listing_floor_factor(listing))
     size = (subject.area / listing["area"]) ** SIZE_EXPONENT.get(subject.building, 0)
     subject_kind = bedroom_category(subject.rooms, subject.bedrooms)
     studio = 1.0  # only when the subject's rooms are known: an unknown subject could be either
@@ -659,12 +620,8 @@ def estimate(listings, subject):
     same_street = sum(1 for c, r in zip(comparables, rows)
                       if not r["outlier"] and subject.street_id and c.get("street_id") == subject.street_id)
     street = street_level(subject.urban_id, subject.street_id, subject)
-    complex_ = complex_level(subject, street)
     neighbourhood_level = st.median(used)  # asking level of the neighbourhood's comparables, $/m2
-    if complex_ and complex_["applied"]:   # its complex, blended with its street, in place of the street factor
-        level = neighbourhood_level * complex_["factor"]
-    else:
-        level = neighbourhood_level * (street["factor"] if street else 1.0)
+    level = neighbourhood_level * (street["factor"] if street else 1.0)
     low, _, high = st.quantiles(used, n=4) if len(used) >= 2 else (level, level, level)
     area = subject.area
 
@@ -681,10 +638,9 @@ def estimate(listings, subject):
         "confidence_problems": confidence[1],  # why it is not high, and what would help
         "same_street_comparables": same_street,
         "owner_facts": {"build_year": subject.build_year, "legal_status": subject.legal_status,
-                        "balcony": subject.balcony, "house_number": subject.house_number},  # saved; only no balcony priced
-        "no_balcony_factor": no_balcony_factor(subject),
+                        "balcony": subject.balcony, "house_number": subject.house_number},  # saved, not priced
         "building": {"era": subject.building_era, "class": subject.building_class,
-                     "factor": building_factor(subject.building_era, subject_class(subject))
+                     "factor": building_factor(subject.building_era, subject.building_class)
                      if subject.building == "new" else 1.0,
                      "same_era_comparables": sum(1 for c in comparables if c.get("era") in OLD_ERAS)},
         "listings_read": len(listings),
@@ -692,7 +648,6 @@ def estimate(listings, subject):
         "asking_level_usd_m2": round(level),
         "neighbourhood_level_usd_m2": round(neighbourhood_level),
         "street_level": street,  # None when the street is unknown or has no listings in the table
-        "complex": complex_,     # None when no complex is named or it is not in the directory
         "bank_appraisal": money(bank),
         "bank_appraisal_range": [round(money(bank) * (1 - BANK_BAND), -2), round(money(bank) * (1 + BANK_BAND), -2)],
         # Where the middle half of the comparables would put it: the spread of the market, for diagnosis
