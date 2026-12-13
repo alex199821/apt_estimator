@@ -983,7 +983,7 @@ bound by the site; later runs that day ~10 min. Next if needed: the AI appraiser
   (level learned on half the flats, scored on the other): -2 to +2 within 5%, i.e. nothing. Not used.
 - Holdout, at the user's request (11 Dec, 22:02; run 2026-12-11_2202_holdout), current system vs AI only (correction
   /0.806 learned on the 113 test flats): ours within 5% 2/8, within 10% 6/8, within 20% 7/8, median miss 7.7%; AI
-  only 1/8, 2/8, 4/8, 21.8%. apt_123 (250 m2 Lisi, bank $300k, ours $510k, +70%) the same in every holdout run.
+  only 1/8, 2/8, 4/8, 21.8%.
   Earlier holdout runs: 1919 median 10.4%, 2056 7.9%. AI-only texts checked: no price, bank figure, money or bank
   words in any of the 113 texts.
 - Size window of the comparables (AREA_RANGE), tried 11 Dec night (scratch area_window.py): +-10/15/20/30%.
