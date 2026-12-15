@@ -56,7 +56,7 @@ def street_id_for(urban_id, address):
 
 def _stem(word):
     w = word.lower().translate(_LAT).replace("kh", "h").replace("gh", "g").replace("q", "k").replace("y", "i")
-    for suffix in ("is", "s", "i"):
+    for suffix in ("is", "s", "i", "e"):  # "e": myhome's "ლორთქიფანიძე" meets ss.ge's "ლორთქიფანიძის"
         if w.endswith(suffix) and len(w) - len(suffix) >= 4:
             return w[:-len(suffix)]
     return w
@@ -149,3 +149,121 @@ def street_level(urban_id, street_id, subject=None, shrink=STREET_SHRINK, weight
     level = (len(rows) * raw + shrink * prior) / (len(rows) + shrink)
     return {"factor": round(level ** weight, 4), "level": round(level, 4), "raw": round(raw, 4), "listings": len(rows),
             "peers": peer_info}
+
+
+# ss.ge writes a street differently from myhome: "ო.ლორთქიფანიძის ქ." against myhome's "ლორთქიფანიძე ო", "XI მიკრორაიონი,
+# I კვარტალი - თემქა" against "თემქა xi მ რ i კვარტ". On 15 Dec 2026, 43 of the 74 learning flats (all from ss.ge) were
+# priced with no street factor because only the exact myhome spelling was looked up. match() compares the parts instead:
+# the surname (genitive dropped, nearly equal is enough: "წერეთლის" and "წერეთელი"), the initial (O. against M.
+# Lortkipanidze), the quarter and microdistrict numbers, and lane against street.
+_ROMAN = re.compile(r"^[ivx]+$")
+LANE_WORDS = {"შესახვევი", "შესახვ", "შეს", "ჩიხი", "ჩიხ", "ტუპიკი", "lane", "blind", "deadend", "turn"}
+SLOPE_WORDS = {"აღმართი", "დაღმართი", "აღმ", "დაღმ", "ascent", "descent", "rise", "ravine"}
+NOT_NAMES = {"თბილისი", "საქართველო", "tbilisi", "georgia",  # a whole address in the street field
+             "დასახლება", "დასახლების", "დას", "dasakhleba", "settlement"}  # "სამგორის დასახლება" is not any settlement
+QUARTER_WORDS = {"კვარტალი", "კვარტ", "კვ", "მიკრორაიონი", "მიკრ", "პლატო", "პლ"}  # "ნუცუბიძის IV პლატო"
+FORMER = re.compile(r"\(|\bყოფ|\bformer\b")  # "ცაგარელის ქ. (კრონშტატის)", "ცინცაძე ს ყოფ საბურთალოს": an old name after it
+NOT_INITIALS = {"ძმ", "ქ"}  # "brothers", and "street"
+NEAR_SURNAME = 0.85
+
+
+@lru_cache(maxsize=None)
+def _parts(name):
+    """(surnames, quarter numbers, initials, kind) of a street name, ss.ge's or myhome's."""
+    text = re.sub(r"(^|\s)მ\s*[/.]?\s*რ(\s|$|[.,])", r"\1 მიკრორაიონი \2", (name or "").lower())
+    text = re.sub(r"\d+[^\s,]*", " ", text)  # house numbers with their letters: "20ა", "38ბკორპუსი"
+    cut = FORMER.search(text)
+    extra = re.sub(r"[\d#№.,;:()/\-\"'«»„“]+", " ", text[cut.start():]).split() if cut else []
+    text = text[:cut.start()] if cut else text
+    raw = re.sub(r"[\d#№.,;:()/\-\"'«»„“]+", " ", text).split()
+    # A lone Latin i, v or x is an initial in a Latin name ("chavchavadze i": Ilia); in a Georgian one, or a quarter or
+    # microdistrict, it is a number ("ნავთლუღის I ქ." is not "ნავთლუღის")
+    quarter = bool(set(raw) & QUARTER_WORDS)
+    georgian = bool(re.search(r"[ა-ჰ]", text))
+    roman = {w for w in raw if _ROMAN.match(w) and (quarter or georgian or len(w) > 1)}
+    numerals = frozenset(roman)
+    words = [w for w in raw if w not in TYPE_WORDS | QUARTER_WORDS | LANE_WORDS | SLOPE_WORDS | NOT_NAMES
+             and w not in roman and w not in NOT_INITIALS]
+    main = max((w for w in words if len(w) >= 4), key=len, default=None)  # the surname
+    surnames = [_stem(main)] + [_stem(w) for w in words + extra if len(w) >= 4 and w != main
+                                and w not in TYPE_WORDS | NOT_NAMES and not w.startswith("ყოფ")] if main else []
+    longest = frozenset(_stem(w) for w in words if main and len(w) == len(main))
+    # The first letter of every other word: "ო." of "ო.ლორთქიფანიძის", "grigol" of "grigol chkhikvadze"
+    # (full first names come before the surname; a word after it is a note such as "(ვაკე)")
+    before = words[:words.index(main)] if main else []
+    initials = {w.translate(_LAT)[0] for w in words if (w != main and len(w) <= 2) or (w in before and len(w) >= 4)}
+    kind = ("lane" if set(raw) & LANE_WORDS else "slope" if set(raw) & SLOPE_WORDS else "street",
+            quarter)  # a quarter or microdistrict meets only another
+    return tuple(surnames), numerals, frozenset(initials), kind, longest
+
+
+def _same_surname(a, b):
+    from difflib import SequenceMatcher
+    return a == b or (a[:3] == b[:3] and SequenceMatcher(None, a, b).ratio() >= NEAR_SURNAME) or (
+        min(len(a), len(b)) >= 7 and a[:7] == b[:7])  # "კურსანტთა" and "კურსანტების"
+
+
+@lru_cache(maxsize=1)
+def _names_by_street():
+    """(urban_id, street_id) -> its names in the table."""
+    out = defaultdict(list)
+    for k, sid in table()["names"].items():
+        u, name = k.split("|", 1)
+        out[(int(u), sid)].append(name)
+    return out
+
+
+def match(urban_id, address):
+    """{"street_id", "how", "name", "candidates"} for an address in a neighbourhood: "exact" (myhome's spelling),
+    "matched" (one street fits), "several" (more fit: the one sharing most surnames, then with most listings), or
+    "none" (street_id None)."""
+    if not (urban_id and address):
+        return {"street_id": None, "how": "none", "name": None, "candidates": []}
+    sid = street_id_for(urban_id, address)
+    if sid:
+        return {"street_id": sid, "how": "exact", "name": normalise(address), "candidates": [sid]}
+    fits = [f for f in _fits(address) if f[0] == urban_id]
+    if not fits:
+        return {"street_id": None, "how": "none", "name": None, "candidates": []}
+    fits = [f[1:] for f in fits]
+    fits.sort(reverse=True)
+    return {"street_id": fits[0][2], "how": "matched" if len(fits) == 1 else "several", "name": fits[0][3],
+            "candidates": [(f[3], f[1]) for f in fits]}
+
+
+def match_anywhere(address, min_listings=STATED_MIN, district_of=None):
+    """[(urban_id, street_id, name, listings), ...]: every street the address fits, most listings first, in the
+    district of neighbourhood district_of (any district when None); for a street ss.ge files under another
+    neighbourhood than myhome does."""
+    districts = table().get("districts", {})
+    mine = districts.get(str(district_of)) if district_of else None
+    fits = [f for f in _fits(address) if f[2] >= min_listings and (not mine or districts.get(str(f[0])) == mine)]
+    return [(f[0], f[3], f[4], f[2]) for f in sorted(fits, key=lambda f: (f[1], f[2]), reverse=True)]
+
+
+def _fits(address):
+    """(urban_id, surnames shared, listings, street_id, name) of every street in the table the address fits."""
+    surnames, numerals, initials, kind, _ = _parts(address)
+    fits = []
+    for (u, sid), names in _names_by_street().items():
+        best, which = (0, False), None
+        for name in names:
+            s2, n2, i2, k2, main2 = _parts(name)
+            # the surname must be the other's surname (its longest word), not any word in it
+            if (not surnames or not any(_same_surname(surnames[0], b) for b in main2) or n2 != numerals or k2 != kind
+                    or (initials and i2 and not initials & i2)):
+                continue
+            # the same word counts twice a nearly equal one ("ძმები კაკაბაძეების" before "კაკაბაძე პ")
+            shared = sum(2 if a in s2 else 1 if any(_same_surname(a, b) for b in s2) else 0 for a in surnames)
+            # then the same initials, when the address has some: "III ა მიკრორაიონი" is "iii ა მ რ", not "iii მ რ"
+            score = (shared, bool(initials) and initials == i2)
+            if score > best:
+                best, which = score, name
+        if which:
+            fits.append((u, best, _listings(u, sid), sid, which))
+    return fits
+
+
+def find_street(urban_id, address):
+    """The street ID of an address, written the myhome or the ss.ge way (match); None if no street fits."""
+    return match(urban_id, address)["street_id"]

@@ -14,7 +14,9 @@ KA_NAMES = {'საბურთალო': 'Saburtalo', 'მთაწმინ�
             'დიდუბე-ჩუღურეთი': 'Didube-Chugureti', 'გლდანი-ნაძალადევი': 'Gldani-Nadzaladevi', 'ისანი-სამგორი': 'Isani-Samgori',
             'დიდი დიღომი': 'Didi digomi', 'დიდუბე': 'Didube', 'ისანი': 'Isani', 'გლდანი': 'Gldani', 'მუხიანი': 'Mukhiani',
             'ნავთლუღი': 'Navtlugi', 'ვაზისუბანი': 'Vazisubani',
-            'ლისის ტბა': 'Lisi lake', 'ჩუღურეთი': 'Chugureti', 'ვაკე': 'Vake'}
+            'ნაძალადევი': 'Nadzaladevi', 'ორთაჭალა': 'Ortachala', 'ვაჟა ფშაველას კვარტლები': 'Saburtalo', 'ფონიჭალა': 'Ponichala', 'სამგორი': 'Samgori', 'ვერა': 'Vera', 'სანზონა': 'Sanzona', 'ბაგები': 'Bagebi', 'ნუცუბიძის ფერდობი': 'Nutsubidze plateau', 'თემქა': 'Temqa', 'მესამე მასივი': 'Mesame masivi', 'სოფ. დიღომი': 'Sop. Dighomi',
+            'ლისის ტბა': 'Lisi lake', 'ჩუღურეთი': 'Chugureti', 'ვაკე': 'Vake',
+            'ივერთუბანი': 'Ivertuban', 'ვარკეთილი': 'Varketili', 'დიღმის მასივი': 'Digomi', 'სოლოლაკი': 'Sololaki', 'ელია': 'Elia', 'ვაშლიჯვარი': 'Vashlijvari'}
 KEY = r'შეფას|ბანკ|ლივო|livo|apprais|valu|bank|evaluat'
 
 
@@ -127,8 +129,11 @@ TEST_CASES = {None: dict(neighbourhood='Nutsubidze plateau', district='Vake-Sabu
 TEST_NOTES = {26156569: "Original test case 'chu' in tests/test_estimate.py.",
               25772861: "Original test case 'vake' in tests/test_estimate.py."}
 
+# Flats from the old ads (keys new_NNN, put together from two batches on 15 Dec 2026) are carried over as they are: their
+# list (holdout) and figure were set when they were checked, not in bank_figures.py
+OLD_ADS = [a for a in f['apartments'] if str(a.get('blind_key') or '').startswith('new_')]
 out = []
-for a in f['apartments']:
+for a in [a for a in f['apartments'] if a not in OLD_ADS]:
     u = a.get('url') or ''
     ids = re.findall(r'\d{6,}', u)
     i = ids[-1] if ids else None
@@ -264,6 +269,11 @@ f['apartments'] = out
 # Neutral keys, in the order apartments were added, so the AI cannot look a listing up by its site ID.
 for n, e in enumerate(out, 1):
     e['blind_key'] = f'apt_{n:03d}'
+    # The tuned list (the user, 15 Dec 2026): apt_001-apt_120 outside the locked list, the flats the estimator was
+    # tuned on, so their scores flatter it. Kept apart from the learning list; the blind file never says which.
+    if n <= 120 and not e.get('holdout'):
+        e['tuned'] = True
+out += OLD_ADS
 json.dump(f, open(ROOT + 'bank_valuations.json', 'w'), ensure_ascii=False, indent=2)
 
 # The blind file: apartment facts only. No price, bank figure, listing link, site ID, cadastral code,

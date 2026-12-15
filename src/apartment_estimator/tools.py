@@ -4,7 +4,6 @@ from functools import lru_cache
 import json
 import re
 from pathlib import Path
-from statistics import StatisticsError
 
 from langchain.tools import tool
 
@@ -46,6 +45,21 @@ def vision_model():
     return get_model(timeout=90)
 
 
+@lru_cache
+def inspector_model():
+    return get_model(timeout=240, name=photos.INSPECTOR_MODEL)
+
+
+@lru_cache
+def place_model():
+    return get_model(timeout=240, name=photos.PLACE_MODEL, thinking=photos.PLACE_THINKING)
+
+
+@lru_cache
+def category_model():
+    return get_model(timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING)
+
+
 # The AI appraiser (appraiser.py): picks the comparables most like the flat and adjusts them; its figure is blended
 # with the comparables' median. Runs when the caller gives the flat's brief (appraiser_brief).
 APPRAISER = True
@@ -82,12 +96,9 @@ def poor_build_factor(listings, subject, result):
     """A poor-quality new building (from its photos, mostly built 2000-2012) sells between Soviet blocks and proper
     new buildings (the user, 12 Dec 2026): the factor that moves the quote halfway, in logs, to the same flat priced
     from old buildings. Never above 1; None when the old buildings give no price."""
-    try:
-        soviet = estimate([dict(x) for x in listings],
-                          replace(subject, building="old", building_era=None, building_class=None))
-    except StatisticsError:  # the few old flats there disagree too much to give a level
-        return None
-    if not soviet.get("ok"):
+    soviet = estimate([dict(x) for x in listings],
+                      replace(subject, building="old", building_era=None, building_class=None))
+    if not soviet.get("ok") or soviet["ads_far_apart"]:  # none, or the few there disagree too much to give a level
         return None
     return min(1.0, (soviet["asking_level_usd_m2"] / result["asking_level_usd_m2"]) ** 0.5)
 
@@ -123,7 +134,44 @@ def photo_line(listing):
         return f"renovation level from the photos: could not be read ({type(e).__name__})"
     if not seen:
         return "renovation level from the photos: no photos"
-    return f"renovation level from the photos: {seen.level} ({seen.confidence} confidence): {seen.reason}"
+    level, reason = seen.level, seen.reason
+    if level == "modern":  # the photo inspector's second opinion (photos.subject_finish)
+        try:
+            finish = photos.subject_finish(urls, inspector_model())
+        except Exception:
+            finish = None
+        if photos.inspected_level(level, finish) != level:
+            level, reason = "standard", photos.LOW_COST_REASON
+    if E.USE_CATEGORIES:  # the user's categories (photos.subject_category); without an answer, the old way below
+        try:
+            found = photos.subject_category(urls, level, category_model())
+        except Exception:
+            found = None
+        if found:
+            return (f"renovation level from the photos: {level} ({seen.confidence} confidence)\n"
+                    f"renovation category from the photos: {photos.category_line(found)}\n"
+                    f"renovation_looks: {found['looks']}")
+    try:  # where it stands within the level (photos.subject_place)
+        place = (photos.subject_place(urls, level, reason, place_model()) or {}).get("place")
+    except Exception:
+        place = None
+    return (f"renovation level from the photos: {level} ({seen.confidence} confidence): {reason}"
+            + (f"\nrenovation_place: {place}" if place else ""))
+
+
+def house_class_of(listing, urban_id, text):
+    """A pre-1921 house's class (the ad's words first, then its photos: estimate.pre_1921_class), as lines for the AI."""
+    tag = E.PROJECT_TYPE_IDS.get(listing.get("project_type_id"))
+    if not E.needs_house_class(urban_id, tag, text):
+        return "pre-1921 house class: not asked (the ad names a Soviet project, or it is outside the historic centre)"
+    urls = [i.get("large") for i in listing.get("images") or [] if isinstance(i, dict) and i.get("large")]
+    try:
+        found = photos.subject_house_class(urls, category_model())
+        if found:
+            found = {**found, "build_class": E.pre_1921_class(found, urban_id, tag, text)}
+        return photos.house_class_line(found)
+    except Exception as e:
+        return f"pre-1921 house class from the photos: could not be read ({type(e).__name__})"
 
 
 # The AI calls this first when it gets a myhome.ge link: it reads the facts it needs for estimate_price.
@@ -157,6 +205,8 @@ def read_listing(link: str) -> str:
         f"building: {building}",
         f"condition (from the site, often wrong): {CONDITION_NAMES.get(s.get('condition_id'), 'not given')}",
         photo_line(s),
+        *([house_class_of(s, myhome.URBAN_IDS.get(urban, s.get("urban_id")), text)]
+          if fixed["building"] == "old" and (fixed["total_floors"] or 99) <= E.HOUSE_CLASS_MAX_FLOORS else []),
         f"neighbourhood: {fixed['neighbourhood']} (urban_id {myhome.URBAN_IDS.get(urban, s.get('urban_id'))}), "
         f"district: {listing_facts.DISTRICT.get(urban, s.get('district_name')) if corrections else s.get('district_name')}",
         *([f"corrected from the description (it wins over the site's fields; the facts above already use it): "
@@ -193,9 +243,11 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                    attic: bool = False, half_basement: bool = False, duplex: bool = False,
                    exclusive_floor: bool = False, outdoor_m2: float | None = None, extension: bool = False,
                    first_floor: str | None = None,
-                   photo_confidence: str | None = None, build_year: int | None = None,
+                   photo_confidence: str | None = None, renovation_place: str | None = None,
+                   renovation_looks: list[int] | None = None, build_year: int | None = None,
                    legal_status: str | None = None, balcony: bool | None = None, house_number: str | None = None,
                    building_era: str | None = None, building_class: str | None = None,
+                   house_class: str | None = None,
                    poor_build: bool = False, appraiser_brief: str | None = None, appraiser_photos: list[str] | None = None,
                    exclude_listing_ids: list[int] | None = None) -> tuple[str, dict]:
     """Estimate a Tbilisi apartment's price from live myhome.ge listings nearby.
@@ -226,6 +278,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     leave out when none of these is clear.
     photo_confidence: the confidence the photo check gave for the renovation level (high, medium or low), or
     "none" when the photos show no interior; leave out if the photos were not checked.
+    renovation_place: "weak end" or "strong end" of its renovation level, only as read_listing gives it; else leave out.
+    renovation_looks: the category numbers (0-6) exactly as read_listing gives them, e.g. [4, 4, 5]; else leave out.
     build_year, legal_status ("residential" or "commercial") and balcony (true/false): only as the owner or the
     description states them, else leave out. Saved with the quote; commercial status lowers the confidence; no
     balcony (balcony=false) lowers the price of a new-building flat above the first floor (x0.95).
@@ -234,6 +288,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     "comfort", "business", "premium"): a new building's, from the photos of the flat and its reposts
     (photos.subject_era); leave out if not judged. An older or economy building is priced below the
     neighbourhood's mix, and one from 2000-2012 or before is compared with comparables of its own era.
+    house_class: "high" or "low", only as read_listing gives it for a pre-1921 house (its class when built, from
+    ceilings and windows); else leave out. A low-class house is priced below the old ads around it (estimate.HOUSE_CLASS_CUT).
     poor_build: true when a new building's photos show a poor-quality build (photos.subject_build_quality): the flat
     is priced halfway between old (Soviet) buildings and new ones.
     appraiser_brief: the flat as an appraiser should see it (facts, description, photo readings, what the research
@@ -251,7 +307,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
         urban_id = myhome.URBAN_IDS.get(neighbourhood.strip().lower())
         if urban_id is None:
             return f"Unknown neighbourhood {neighbourhood!r}. Known: {', '.join(myhome.URBAN_IDS)}", {}
-    street_id = street_id or streets.street_id_for(urban_id, street)
+    street_id = street_id or streets.find_street(urban_id, street)  # myhome's spelling or ss.ge's (streets.match)
     moved = streets.stated_street(urban_id, street_id, street, description_street) if description_street else None
     listed_urban = urban_id
     if moved:  # the description's street, in the neighbourhood myhome files it under
@@ -267,10 +323,13 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                       complex_name=complex_name, attic=attic, half_basement=half_basement,
                       duplex=duplex, exclusive_floor=exclusive_floor, outdoor_m2=outdoor_m2, extension=extension,
                       first_floor=first_floor if floor == 1 else None, photo_confidence=photo_confidence,
+                      renovation_place=renovation_place if renovation_place in ("weak end", "strong end") else None,
+                      renovation_looks=renovation_looks or None,
                       build_year=build_year, legal_status=legal_status, balcony=balcony,
                       house_number=str(house_number).strip() or None if house_number else None,
                       building_era=building_era if building_era in photos.ERAS[:-1] else None,
                       building_class=building_class if building_class in ("economy", "comfort", "business", "premium") else None,
+                      house_class=house_class if house_class in ("high", "low") else None,
                       exclude_ids=set(exclude_listing_ids or []))
     # The apartment's own listings, read so their reposts by other agents are recognised (not priced from)
     def own(listing_id):
@@ -320,6 +379,11 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     if poor_factor:
         rescale(result, poor_factor)
         result["poor_build"] = round(poor_factor, 4)
+    class_factor = E.house_class_factor(subject)  # applied after the appraiser's blend, as measured
+    if class_factor != 1.0:
+        rescale(result, class_factor)
+    result["house_class"] = {"class": subject.house_class, "renovated": E.house_class_renovated(subject),
+                             "centre": subject.urban_id in E.HOUSE_CLASS_CENTRE, "factor": class_factor}
     save_owner_facts(urban_id, street_id, street, total_floors, build_year, legal_status, balcony, house_number)
     r = result
     names = {v: k for k, v in myhome.URBAN_IDS.items()}
@@ -330,7 +394,15 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
          if made_new else "") +
         (f"The building's photos show a poor-quality new build: priced halfway to old (Soviet) buildings "
          f"(x{r['poor_build']}).\n" if r.get("poor_build") else "") +
+        (f"A low-class pre-1921 house (simple yard house: ordinary ceilings and windows), flat "
+         f"{'renovated' if r['house_class']['renovated'] else 'not renovated'}, "
+         f"{'old centre' if r['house_class']['centre'] else 'outside the old centre'}: "
+         f"x{r['house_class']['factor']} against the old ads around it, mostly better houses.\n"
+         if r["house_class"]["factor"] != 1.0 else "") +
         (f"Priced as an attic floor (x{ATTIC_FACTOR} against a middle floor).\n" if attic else "") +
+        (f"Renovation priced by its category from the photos (looks: {', '.join(map(str, renovation_looks))} of 6).\n"
+         if E.USE_CATEGORIES and renovation_looks else "") +
+        (f"A small flat: priced per m2 like one of {E.SMALL_FLAT_M2} m2.\n" if area < E.SMALL_FLAT_M2 else "") +
         (f"Priced as a duplex in a Soviet block (x{E.DUPLEX_FACTOR}).\n" if E.duplex_factor(subject) != 1.0 else "") +
         ("Priced as a luxury top floor (its own floor or lift): premium class, no top-floor cut.\n"
          if E.is_luxury_top(subject) else "") +

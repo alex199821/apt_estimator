@@ -36,12 +36,13 @@ from pathlib import Path
 from langchain.agents import create_agent
 from langchain.tools import tool
 
-from apartment_estimator.estimate import (APPRAISAL_FACTOR, BEDROOM_CATEGORIES, SIZE_BANDS, bedroom_category,
-                                          first_floor_kind, size_band)
+from apartment_estimator.estimate import (APPRAISAL_FACTOR, APPRAISAL_FACTOR_OLD, BEDROOM_CATEGORIES, SIZE_BANDS,
+                                          bedroom_category, first_floor_kind, size_band)
 from apartment_estimator.model import get_model
 from apartment_estimator import photos
 from apartment_estimator.photos import assess_condition
 from apartment_estimator import myhome, research, reposts, tools
+from apartment_estimator import estimate as E
 from apartment_estimator.tools import estimate_price
 
 # Facts the agent finds in a test are not the owner's: keep them out of data/owner_facts.jsonl
@@ -127,6 +128,138 @@ def build_quality_of(blind, repost_ids, captured):
             saved[blind["key"]] = build
             SUBJECT_BUILDS.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
     return build
+
+
+# The photo inspector's second opinion on each apartment we call modern (photos.subject_finish: majority of 3 looks by
+# another model), decided once and reused: {blind key: {"basic", "votes", "findings"}}
+INSPECT_FINISH = True
+SUBJECT_FINISH = DATA / "photo_finish_subjects.json"
+
+
+def inspected(blind, seen, captured):
+    """The photo verdict after the inspector: a modern flat with a low-cost finish is priced as standard."""
+    if not INSPECT_FINISH or not seen or seen.level != "modern":
+        return seen
+    with _era_lock:
+        saved = json.loads(SUBJECT_FINISH.read_text()) if SUBJECT_FINISH.exists() else {}
+    finish = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not finish:
+        try:
+            finish = photos.subject_finish(subject_photos(blind), get_model(timeout=240, name=photos.INSPECTOR_MODEL))
+        except Exception as e:
+            captured["finish"] = {"error": f"{type(e).__name__}: {e}"}
+            return seen
+        if not finish:
+            captured["finish"] = {"error": "fewer than two looks could be read"}
+            return seen
+        with _era_lock:
+            saved = json.loads(SUBJECT_FINISH.read_text()) if SUBJECT_FINISH.exists() else {}
+            saved[blind["key"]] = finish
+            SUBJECT_FINISH.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    captured["finish"] = finish
+    level = photos.inspected_level(seen.level, finish)
+    if level == seen.level:
+        return seen
+    return SimpleNamespace(level=level, confidence=seen.confidence,
+                           reason=photos.LOW_COST_REASON)
+
+
+# Where each finished flat stands within its renovation level (photos.subject_place: 3 of 4 looks), decided once and
+# reused: {blind key: {"level", "place", "votes", "reason"}}
+LEVEL_PLACE = True
+SUBJECT_PLACES = DATA / "photo_place_subjects.json"
+
+
+def place_of(blind, seen, captured):
+    """"weak end" or "strong end" of the level the flat is priced at, or None."""
+    if not LEVEL_PLACE or not seen or seen.level not in photos.PLACE_LEVELS:
+        return None
+    with _era_lock:
+        saved = json.loads(SUBJECT_PLACES.read_text()) if SUBJECT_PLACES.exists() else {}
+    place = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not place or place["level"] != seen.level:
+        try:
+            place = photos.subject_place(subject_photos(blind), seen.level, seen.reason,
+                                         get_model(timeout=240, name=photos.PLACE_MODEL, thinking=photos.PLACE_THINKING))
+        except Exception as e:
+            captured["place"] = {"error": f"{type(e).__name__}: {e}"}
+            return None
+        if not place:
+            captured["place"] = {"error": "fewer than three looks could be read"}
+            return None
+        place = {"level": seen.level, **place}
+        with _era_lock:
+            saved = json.loads(SUBJECT_PLACES.read_text()) if SUBJECT_PLACES.exists() else {}
+            saved[blind["key"]] = place
+            SUBJECT_PLACES.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    captured["place"] = place
+    return place["place"]
+
+
+# The renovation category of each finished flat (photos.subject_category: 3 looks), decided once and reused:
+# {blind key: {"looks", "category", "reason"}}. Off with estimate.USE_CATEGORIES.
+SUBJECT_CATEGORIES = DATA / "photo_categories_subjects.json"
+
+
+def category_of(blind, seen, captured):
+    """The flat's renovation category from its photos (photos.subject_category), or None."""
+    if not E.USE_CATEGORIES or not seen or seen.level not in photos.CATEGORY_LEVELS:
+        return None
+    with _era_lock:
+        saved = json.loads(SUBJECT_CATEGORIES.read_text()) if SUBJECT_CATEGORIES.exists() else {}
+    found = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not found:
+        try:
+            found = photos.subject_category(subject_photos(blind), seen.level, get_model(
+                timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING))
+        except Exception as e:
+            captured["category"] = {"error": f"{type(e).__name__}: {e}"}
+            return None
+        if not found:
+            captured["category"] = {"error": "fewer than two looks could be read"}
+            return None
+        with _era_lock:
+            saved = json.loads(SUBJECT_CATEGORIES.read_text()) if SUBJECT_CATEGORIES.exists() else {}
+            saved[blind["key"]] = found
+            SUBJECT_CATEGORIES.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    captured["category"] = found
+    return found
+
+
+# A pre-1921 house's class when built (photos.subject_house_class: 3 looks at ceilings and windows), for old buildings
+# of up to estimate.HOUSE_CLASS_MAX_FLOORS floors, decided once and reused: {blind key: {"pre_1921", "build_class",
+# "looks", "evidence"}}. The 12 pre-1921 flats graded in the test (data/version_test/pre1921/ours2.json) seed it.
+SUBJECT_HOUSE_CLASS = DATA / "photo_house_class_subjects.json"
+
+
+def house_class_of(blind, captured):
+    """The flat's house class from its photos (photos.subject_house_class), or None for other buildings."""
+    flat, d = blind["apartment"], blind.get("description") or {}
+    urban_id = myhome.URBAN_IDS.get((blind["location"].get("neighbourhood") or "").lower())
+    words = dict(tag=flat.get("project_type"), text=" ".join(x for x in (d.get("ka"), d.get("en")) if x))
+    if (flat.get("building") != "old" or (flat.get("floors_total") or 99) > E.HOUSE_CLASS_MAX_FLOORS
+            or not E.needs_house_class(urban_id, **words)):
+        return None
+    with _era_lock:
+        saved = json.loads(SUBJECT_HOUSE_CLASS.read_text()) if SUBJECT_HOUSE_CLASS.exists() else {}
+    found = None if RECHECK_PHOTOS else saved.get(blind["key"])
+    if not found:
+        try:
+            found = photos.subject_house_class(subject_photos(blind), get_model(
+                timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING))
+        except Exception as e:
+            captured["house_class"] = {"error": f"{type(e).__name__}: {e}"}
+            return None
+        if not found:
+            captured["house_class"] = {"error": "no photos, or fewer than two looks could be read"}
+            return None
+        with _era_lock:
+            saved = json.loads(SUBJECT_HOUSE_CLASS.read_text()) if SUBJECT_HOUSE_CLASS.exists() else {}
+            saved[blind["key"]] = found
+            SUBJECT_HOUSE_CLASS.write_text(json.dumps(saved, ensure_ascii=False, indent=1))
+    found = {**found, "build_class": E.pre_1921_class(found, urban_id, **words)}  # the words first (estimate.py)
+    captured["house_class"] = found
+    return found
 
 
 GRADES = [(5, "✅ Hit"), (10, "🟢 Acceptable"), (15, "🟡 Borderline"), (float("inf"), "🔴 Miss")]
@@ -222,11 +355,13 @@ def photo_verdict(blind, model, captured):
     return seen
 
 
-def appraiser_brief(blind, seen, era, research_notes, args):
+def appraiser_brief(blind, seen, era, research_notes, args, category=None):
     """The flat as the AI appraiser sees it (appraiser.py): its facts and cleaned description, the photo readings and
     what the research found. Never a price."""
     lines = [facts_text(blind)]
-    if seen:
+    if category:
+        lines.append(f"renovation from its photos, 0 (structural damage) to 6 (wow): {photos.category_line(category)}")
+    elif seen:
         lines.append(f"renovation from its photos: {seen.level} ({seen.reason})")
     if era and blind["apartment"]["building"] == "new":
         lines.append(f"building from its photos: {era['era']}, {era['building_class']} class ({era.get('evidence')})")
@@ -368,8 +503,11 @@ def run_one(blind, answer, model):
     captured["corrections"] = corrections
     # The renovation level comes from the photos (photos only: no text, no site label), decided once per apartment
     # and then reused. Only when they show no interior does the model choose it from the text.
-    seen = photo_verdict(blind, model, captured)
+    seen = inspected(blind, photo_verdict(blind, model, captured), captured)
     photo_level = seen.level if seen and seen.level != "unclear" else None
+    category = category_of(blind, seen, captured)
+    house = house_class_of(blind, captured)
+    renovation_place = None if category else place_of(blind, seen, captured)
     first_floor = first_floor_of(blind, answer, model)
 
     loc, flat = blind["location"], blind["apartment"]
@@ -385,7 +523,7 @@ def run_one(blind, answer, model):
         research_calls.append("other_listings")
         ll, lf = listed_blind["location"], listed_blind["apartment"]
         return json.dumps(research.other_listings(
-            ll.get("district"), lf["area_m2"], lf["floor"], urban_id=myhome.URBAN_IDS.get(ll["neighbourhood"].lower()),
+            ll.get("district"), lf["area_m2"], lf["floor"], urban_id=myhome.URBAN_IDS.get((ll["neighbourhood"] or "").lower()),
             street_id=ll.get("street_id"), rooms=lf.get("rooms")), ensure_ascii=False)
 
     @tool
@@ -438,6 +576,9 @@ def run_one(blind, answer, model):
                     extension=bool(parts.get("extension")),
                     exclusive_floor=bool(plan.get("whole_floor") or plan.get("private_lift")),
                     photo_confidence=(seen.confidence if photo_level else "none") if seen else None,
+                    renovation_place=renovation_place,
+                    renovation_looks=category["looks"] if category else None,
+                    house_class=house["build_class"] if house else None,
                     build_year=build_year, legal_status=legal_status if legal_status in ("residential", "commercial") else None,
                     balcony=balcony, house_number=house_number)
         same = [int(i) for i in same_flat_listing_ids or [] if str(i).isdigit()]
@@ -451,7 +592,7 @@ def run_one(blind, answer, model):
             captured["build"] = build
             if build and build["poor"]:
                 args["poor_build"] = True
-        brief = appraiser_brief(blind, seen, era, building_research, args)
+        brief = appraiser_brief(blind, seen, era, building_research, args, category)
         content, artifact = estimate_price.func(**args, appraiser_brief=brief,
                                                 exclude_listing_ids=list(dict.fromkeys(own_ids + same)))
         captured.update(args=args, result=artifact, summary=content, same_flat=same)
@@ -483,7 +624,9 @@ def run_one(blind, answer, model):
         "research": captured.get("research"), "same_flat_listings": captured.get("same_flat"),
         "photo_level": seen.level if seen else None, "photo_confidence": seen.confidence if seen else None,
         "photo_reason": seen.reason if seen else captured.get("photo_error"),
-        "photo_cached": captured.get("photo_cached"),
+        "photo_cached": captured.get("photo_cached"), "finish": captured.get("finish"), "place": captured.get("place"),
+        "category": captured.get("category"),
+        "house_class": captured.get("house_class"), "house_class_factor": (r.get("house_class") or {}).get("factor"),
         "building_era": (captured.get("era") or {}).get("era"), "building_class": (captured.get("era") or {}).get("building_class"),
         "era_evidence": (captured.get("era") or {}).get("evidence") or captured.get("era_error"),
         "era_votes": (captured.get("era") or {}).get("votes"), "building_factor": r.get("building"),
@@ -746,6 +889,18 @@ def report(path):
         print("  Failed: " + ", ".join(f"{r['key']} ({r['failed']})" for r in failed))
 
 
+
+def flat_list(answer):
+    """Which of the three lists a flat is on (the user, 15 Dec 2026): locked (holdout), tuned (the flats the estimator
+    was tuned on) or learning (everything else)."""
+    return "locked" if answer.get("holdout") else "tuned" if answer.get("tuned") else "learning"
+
+
+def run_list(path):
+    """Which list a results file holds, by its name. Files from before 15 Dec 2026 without a suffix mixed learning
+    and tuned flats."""
+    return "locked" if path.stem.endswith("_holdout") else "tuned" if path.stem.endswith("_tuned") else "learning"
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--all", action="store_true", help="run without stopping after each apartment")
@@ -756,24 +911,33 @@ def main():
     p.add_argument("--resume", action="store_true", help="continue the latest run")
     p.add_argument("--report", action="store_true", help="show the summary of the latest run and stop")
     p.add_argument("--holdout", action="store_true",
-                   help="test only the locked holdout apartments (bank_figures.HOLDOUT): never tune on them")
+                   help="test the locked list (holdout in bank_valuations.json) instead of the learning list: never tune "
+                        "on it")
+    p.add_argument("--tuned", action="store_true",
+                   help="test the tuned list (tuned in bank_valuations.json: apt_001-apt_120 outside the locked list, the "
+                        "flats the estimator was tuned on) instead of the learning list")
     p.add_argument("--recheck-photos", action="store_true",
                    help="decide each apartment's renovation level from its photos again, replacing the saved one")
     args = p.parse_args()
     global RECHECK_PHOTOS
     RECHECK_PHOTOS = args.recheck_photos
 
+    if args.holdout and args.tuned:
+        p.error("pick one list: --holdout or --tuned")
+    wanted = "locked" if args.holdout else "tuned" if args.tuned else "learning"
+    suffix = {"locked": "_holdout", "tuned": "_tuned", "learning": ""}[wanted]
+
     RESULTS.mkdir(exist_ok=True)
-    # Holdout runs are kept apart, so tuning scripts that read the latest run never see them
-    runs = sorted(r for r in RESULTS.glob("*.jsonl") if r.stem.endswith("_holdout") == args.holdout)
+    # Each list's runs are kept apart, so tuning scripts that read the latest run never see the locked ones
+    runs = sorted(r for r in RESULTS.glob("*.jsonl") if run_list(r) == wanted)
     if args.report:
         return report(runs[-1]) if runs else print("No runs yet.")
     path = runs[-1] if args.resume and runs else \
-        RESULTS / f"{datetime.now():%Y-%m-%d_%H%M}{'_holdout' if args.holdout else ''}.jsonl"
+        RESULTS / f"{datetime.now():%Y-%m-%d_%H%M}{suffix}.jsonl"
     # Two runs started in the same minute must not share a file (it would mix their results and skip flats)
     n = 2
     while not args.resume and path.exists():
-        path = RESULTS / f"{datetime.now():%Y-%m-%d_%H%M}-r{n}{'_holdout' if args.holdout else ''}.jsonl"
+        path = RESULTS / f"{datetime.now():%Y-%m-%d_%H%M}-r{n}{suffix}.jsonl"
         n += 1
     done = {json.loads(l)["key"] for l in path.read_text().splitlines() if l.strip()} if path.exists() else set()
 
@@ -782,7 +946,7 @@ def main():
     todo = [a for a in blind
             if a["location"]["city"] == "Tbilisi" and not a["notes"] and answers[a["key"]]["id"]
             and answers[a["key"]]["bank"]["usd"] and a["key"] not in done
-            and bool(answers[a["key"]].get("holdout")) == args.holdout
+            and flat_list(answers[a["key"]]) == wanted
             and (not args.only or a["key"] in args.only)]
     print(f"{len(todo)} apartments to test → {path.relative_to(DATA.parent)}")
     model = get_model(timeout=60)
@@ -817,7 +981,7 @@ def main():
             ds, examples = phoenix_log.dataset(px, [a for a in blind if a["key"] in answers], answers)
             exp = phoenix_log.Experiment(px, ds, examples, [a["key"] for a in todo], f"blind {path.stem}",
                                          "Blind test: estimate each apartment's bank valuation from its facts alone.",
-                                         {"appraisal_factor": APPRAISAL_FACTOR, "model": os.environ.get("AI_MODEL"),
+                                         {"appraisal_factor": APPRAISAL_FACTOR, "appraisal_factor_old": APPRAISAL_FACTOR_OLD, "model": os.environ.get("AI_MODEL"),
                                           "local_results": path.name, "flats": len(todo)})
             print(f"Phoenix experiment: {exp.url}", flush=True)
         elif not args.local:
@@ -871,7 +1035,7 @@ def main():
         ls.evaluate(target, data=[examples[a["key"]] for a in todo], evaluators=[score_apartment],
                     summary_evaluators=[score_run], experiment_prefix="blind", max_concurrency=args.workers,
                     description="Blind test: estimate each apartment's bank valuation from its facts alone.",
-                    metadata={"appraisal_factor": APPRAISAL_FACTOR, "model": os.environ.get("AI_MODEL"),
+                    metadata={"appraisal_factor": APPRAISAL_FACTOR, "appraisal_factor_old": APPRAISAL_FACTOR_OLD, "model": os.environ.get("AI_MODEL"),
                               "local_results": path.name})
     else:
         for n, a in enumerate(todo, 1):

@@ -8,7 +8,8 @@ Steps (the "Tbilisi Apartment Estimator - Data & Algorithm Notes" doc explains e
 4. Drop comparables more than 35% from the median on either side, take the median of the rest; then move it
    toward the subject's street, which can ask well above or below its neighbourhood (streets.py), or, for a
    flat in a complex that asks 15%+ above its neighbourhood, toward that complex (complexes.py).
-5. Three prices: bank-appraisal level (median x m2 x APPRAISAL_FACTOR; BANK_FIRST_FLOOR is now 1.0),
+5. Three prices: bank-appraisal level (median x m2 x APPRAISAL_FACTOR, APPRAISAL_FACTOR_OLD for an old building;
+   BANK_FIRST_FLOOR is now 1.0),
    likely sale price (a share of the bank level), liquidation (sell within ~a week: a share of the likely sale
    price).
 """
@@ -46,6 +47,40 @@ RENOVATION_USD_M2.update({
     "premium": 150, "in_progress": -300, "white_frame": -400, "black_frame": -600,
 })
 
+# The finished levels in order. A flat at the weak or strong end of its level (photos.subject_place) is priced half a
+# step towards the next one (PLACE_STEP). Offline on the 112 worked-on flats, 13 Dec 2026, two separate sets of four
+# looks: mean miss 6.27 -> 6.13 both times (5 flats moved, all closer; 7 moved, 6 closer).
+FINISHED_LEVELS = ["needs_full_renovation", "old_livable", "standard", "modern", "premium"]
+SITE_LEVELS = {"new": "modern", "old": "old_livable"}  # the site's labels on the same scale
+PLACE_STEP = 0.5
+
+
+# The user's categories (photos.CATEGORIES, 15 Dec 2026), $/m2 on the scale above, for the flat being priced only.
+# Against standard (4): wow +200, good +100, economy or bad taste -50, old but livable -100, unlivable -250, structural
+# damage -450. The user's steps; +100 / +200 fitted slightly better than +75 / +150 (143 flats, saved results: 7.61
+# against 7.67) and is nearer to what sellers ask (good +150, wow another +200). False: the levels and their ends above.
+USE_CATEGORIES = True
+CATEGORY_USD_M2 = {6: 100, 5: 0, 4: -100, 3: -150, 2: -200, 1: -350, 0: -550}
+CATEGORY_LEVEL = {6: "premium", 5: "modern", 4: "standard", 3: "old_livable", 2: "old_livable",
+                  1: "needs_full_renovation", 0: "ruined"}  # the nearest level, when a person picks the category
+
+
+def subject_renovation(subject):
+    """The subject's renovation in $/m2: the mean of its category looks; without them its level, and half a step down
+    or up at the weak or strong end of it. Unfinished flats (frames, works in progress) always go by their level."""
+    looks = [CATEGORY_USD_M2[c] for c in subject.renovation_looks or [] if c in CATEGORY_USD_M2]
+    if USE_CATEGORIES and looks and SITE_LEVELS.get(subject.condition, subject.condition) in (*FINISHED_LEVELS, "ruined"):
+        return st.mean(looks)
+    own = RENOVATION_USD_M2[subject.condition]
+    level = SITE_LEVELS.get(subject.condition, subject.condition)
+    if not subject.renovation_place or level not in FINISHED_LEVELS:
+        return own
+    i = FINISHED_LEVELS.index(level) + (1 if subject.renovation_place == "strong end" else -1)
+    if not 0 <= i < len(FINISHED_LEVELS):
+        return own  # already the last level that way
+    return own + PLACE_STEP * (RENOVATION_USD_M2[FINISHED_LEVELS[i]] - own)
+
+
 # Words in a listing's text, when its page gives no condition (Georgian and English).
 CONDITION_WORDS = [
     ("black", ["შავი კარკას", "black frame"]),
@@ -72,6 +107,10 @@ AREA_RANGE = 0.35
 # 50-65 m2: <50 +4%, 65-90 -6%, 90-120 -11%, 120+ -15%; close to a straight line in log m2). Each comparable's
 # $/m2 is moved to the subject's size along this curve: (subject m2 / comparable m2) ** SIZE_EXPONENT.
 SIZE_EXPONENT = {"old": math.log2(1 - 0.150), "new": math.log2(1 - 0.089)}
+# The rise stops for small flats (the user, 15 Dec 2026): a flat under this many m2 gets the $/m2 of one of this size. 11
+# worked-on flats under 45 m2, saved results: 8 were too high, mean miss 11.2 -> 9.0%, lean +7.4 -> +1.8; from 45 to 55 m2
+# there was no lean. Any stop from 40 to 60 gives about the same. 0 = no stop.
+SMALL_FLAT_M2 = 45
 # Bedrooms at the same m2 barely matter, so comparables are not filtered by bedrooms (it would only cost
 # comparables): against a 1-bedroom of the same m2, 2 bedrooms -0.4%, 3 bedrooms +1.7%, 4+ -1.3%, with signs
 # that differ between old and new buildings. Studios ask about 3% less per m2 (old -3.3%, new -3.8%).
@@ -98,6 +137,17 @@ def condition_class(condition):
 # bargaining discount off theirs. From the first 3 apartments checked against bank values (8 Dec 2026:
 # Saburtalo $105k, Chughureti $100k, Vake $285k) about 0.94. Re-fit on 20-30 bank-valued listings.
 APPRAISAL_FACTOR = 0.94
+# Old buildings: their ads ask further above the bank's figure (raw asking median +6.7% on the learning list, +6.4% on
+# the tuned list, 15 Dec 2026). The user's idea, built on their yes (15 Dec 2026): 0.92 for old flats, new stay 0.94.
+# Saved runs re-scored: learning 9.14 -> 8.93 (and 9.05 -> 8.82), tuned 6.97 -> 7.04, locked (totals, confirmation
+# only) 11.69 -> 11.54. Old flats' lean at 0.92: +1.4 learning, -0.4 tuned. 0.90 was better on learning but worse on
+# the tuned list and leaves old flats too low there.
+APPRAISAL_FACTOR_OLD = 0.92
+
+
+def appraisal_factor(subject):
+    """Bank value / our asking level for this flat: APPRAISAL_FACTOR_OLD in an old building, else APPRAISAL_FACTOR."""
+    return APPRAISAL_FACTOR_OLD if subject.building == "old" else APPRAISAL_FACTOR
 # Likely sale price / bank appraisal. Sellers asked 91-100% of their bank valuation (Saburtalo $95k/$105k,
 # Vake $265k/$285k, Chughureti "at the bank's valuation"), and deals close at or under the asking price.
 SALE_RANGE = (0.88, 0.98)
@@ -130,6 +180,8 @@ class Subject:
     extension: bool = False        # part of its area was added later (an extension built onto a Soviet block)
     first_floor: str | None = None  # on a first floor, its kind (FIRST_FLOOR_KINDS): from the description and photos
     photo_confidence: str | None = None  # the photo check of the renovation: high, medium, low; "none" = not shown
+    renovation_place: str | None = None  # "weak end" or "strong end" of its renovation level (photos.subject_place)
+    renovation_looks: list | None = None  # its renovation category in each look at the photos (photos.subject_category)
     # Facts only the owner can give (the user, 11 Dec 2026: "some info we lack can be asked from the user").
     # Saved with every quote. Only "no balcony" is priced (NO_BALCONY_FACTOR). Age: on the 13 test flats whose build
     # year could be found it did not explain the misses, and the comparables nearby already carry it. Commercial
@@ -144,6 +196,7 @@ class Subject:
     # The building's era and class from the photos (photos.subject_era): a "new" building can be from 2000-2012
     building_era: str | None = None   # photos.ERAS
     building_class: str | None = None  # economy, comfort, business, premium, unclear
+    house_class: str | None = None  # a pre-1921 house's class when built, "high" or "low" (photos.subject_house_class)
     exclude_ids: set = field(default_factory=set)  # the subject's own listing IDs
     # The subject's own listings as read from the site (street, address, description, price). Used only to
     # recognise the same apartment reposted by another agent, never in the price itself.
@@ -396,6 +449,82 @@ def extension_factor(subject):
             and (subject.total_floors or 0) >= SOVIET_MIN_FLOORS else 1.0)
 
 
+# A flat in a LOW-class pre-1921 house (photos.subject_house_class: a simple yard house with low or normal ceilings and
+# ordinary windows, not a merchant's house) is priced from old ads that are mostly better houses: in the old centre 60-77%
+# of pre-1921 ads are high class. The user, 15 Dec 2026: the cut differs for a renovated and an unrenovated flat.
+# Measured on 878 market ads graded from their photos (data/version_test/pre1921/class_by_reno.py): asking $/m2 against
+# old ads of the same area, renovation and size, the low class's price against its area's high/low mix. Old centre, not
+# renovated (old renovation or needs repair): -7.3% (76 low ads; 95% -15 to -2); renovated -2.2% (125). Elsewhere -3.7% and
+# -0.8%. On our 12 pre-1921 flats with bank values (saved prices): mean miss 8.5 -> 7.5%, 4 better, 2 worse.
+# High-class houses get nothing (+1 to +4%, not clear). Only houses of up to HOUSE_CLASS_MAX_FLOORS floors.
+HOUSE_CLASS_CENTRE = {61, 27, 66, 67, 64}  # Abanotubani, Chugureti, Mtatsminda, Sololaki, Vera (myhome urban_id)
+HOUSE_CLASS_CUT = {("centre", False): 0.927, ("centre", True): 0.978, ("other", False): 0.963, ("other", True): 0.992}
+HOUSE_CLASS_MAX_FLOORS = 5
+HOUSE_CLASS_RENOVATED = 4  # mean renovation category from which a flat counts as renovated (4 = standard)
+
+
+# Is it a pre-1921 house at all? The photos alone are not enough: on 15 Dec 2026 they called a Khrushchev block (new_062,
+# tagged so on its ad) and a 5-storey block in central Saburtalo (new_046) pre-1921, and the user caught it. So the ad's
+# words go first: its text, then its building-type tag. A Soviet project named there rules it out; an Italian or Tbilisi
+# yard named there makes it one anywhere; with neither, the photos decide only in the historic centre, where such houses
+# stand.
+SOVIET_PROJECT = re.compile(r"ხრუშჩ|ხრუშო|khrush|krush|хрущ|სტალინ|stalin|сталин|ჩეხურ|czech|чешск|მოსკოვის(?! გამზ| ქუჩ)"
+                            r"|moscow (?:project|type)|московск|ლვოვ|lviv|lvov|львов|კავლაშვილ|ყავლაშვილ|kavlashvil|თუხარელ"
+                            r"|tukharel|ლენინგრად|leningrad|ქალაქური|city[- ](?:project|type)|urban[- ](?:project|type)"
+                            r"|მეტრომშენ|metromshen", re.I)
+YARD_HOUSE = re.compile(r"იტალიურ(?:ი)? ეზო|თბილისურ(?:ი)? (?:დიდ )?ეზო|italian[- ](?:yard|court|style)|tbilisi (?:yard|court)",
+                        re.I)
+SOVIET_TAGS = {"city"}  # myhome's "City" tag (a Soviet city project); the other tags match SOVIET_PROJECT
+YARD_TAGS = {"italian"}
+# myhome's building-type tag (project_type_id) where it names one: 17 Italian, 4 Khrushchev, 5 Czech, 6 City, 2 Kavlashvili
+PROJECT_TYPE_IDS = {17: "Italian", 4: "Khrushchev", 5: "Czech", 6: "City", 2: "Kavlashvili"}
+
+
+def pre_1921_from_words(tag=None, text=None):
+    """"yes", "no" or None (the words say nothing): from the ad's text first, then its building-type tag."""
+    if text:
+        if SOVIET_PROJECT.search(text):
+            return "no"
+        if YARD_HOUSE.search(text):
+            return "yes"
+    if tag:
+        if SOVIET_PROJECT.search(tag) or tag.strip().lower() in SOVIET_TAGS:
+            return "no"
+        if YARD_HOUSE.search(tag) or tag.strip().lower() in YARD_TAGS:
+            return "yes"
+    return None
+
+
+def needs_house_class(urban_id, tag=None, text=None):
+    """Whether the photos should be asked at all (pre_1921_class would use their answer)."""
+    words = pre_1921_from_words(tag, text)
+    return words == "yes" or (words is None and urban_id in HOUSE_CLASS_CENTRE)
+
+
+def pre_1921_class(found, urban_id, tag=None, text=None):
+    """The house class to price by ("high", "low" or None): photos.subject_house_class's answer, kept only when the
+    words do not rule the house out, and, when they say nothing, only in the historic centre (HOUSE_CLASS_CENTRE)."""
+    if not needs_house_class(urban_id, tag, text) or not found or found.get("build_class") not in ("high", "low"):
+        return None
+    return found["build_class"]
+
+
+def house_class_renovated(subject):
+    """Whether the flat counts as renovated for the house-class cut: its photo category, else its condition."""
+    if subject.renovation_looks:
+        return st.mean(subject.renovation_looks) >= HOUSE_CLASS_RENOVATED
+    return subject.condition == "new"
+
+
+def house_class_factor(subject):
+    """The cut for a flat in a low-class pre-1921 house (HOUSE_CLASS_CUT), 1.0 for every other flat."""
+    if (subject.house_class != "low" or subject.building != "old"
+            or (subject.total_floors or 99) > HOUSE_CLASS_MAX_FLOORS):
+        return 1.0
+    where = "centre" if subject.urban_id in HOUSE_CLASS_CENTRE else "other"
+    return HOUSE_CLASS_CUT[(where, house_class_renovated(subject))]
+
+
 def is_luxury_top(subject):
     """A top floor with its whole floor or a lift to itself, in a new business or premium building: priced as premium
     class and without the top floor's cut. The user's rule (13 Dec 2026, from apt_104), not a market measurement:
@@ -543,7 +672,7 @@ def select(listings, subject):
 def adjust(listing, subject):
     """The comparable's asking $/m2, as if it were the subject (its renovation, floor, size and studio)."""
     _, per_m2 = usd(listing)
-    renovated = per_m2 - RENOVATION_USD_M2[condition_of(listing)] + RENOVATION_USD_M2[subject.condition]
+    renovated = per_m2 - RENOVATION_USD_M2[condition_of(listing)] + subject_renovation(subject)
     era = (building_factor(subject.building_era, subject_class(subject))
            * SUBJECT_ERA_FACTOR.get(subject.building_era, 1.0)
            / building_factor(listing.get("era"), listing.get("building_class"))
@@ -551,7 +680,7 @@ def adjust(listing, subject):
     floor = (subject_floor_factor(subject)
              * (HALF_BASEMENT_FACTOR if subject.half_basement else 1.0) * duplex_factor(subject)
              * terrace_factor(subject) * extension_factor(subject) * no_balcony_factor(subject) / listing_floor_factor(listing))
-    size = (subject.area / listing["area"]) ** SIZE_EXPONENT.get(subject.building, 0)
+    size = (max(subject.area, SMALL_FLAT_M2) / listing["area"]) ** SIZE_EXPONENT.get(subject.building, 0)
     subject_kind = bedroom_category(subject.rooms, subject.bedrooms)
     studio = 1.0  # only when the subject's rooms are known: an unknown subject could be either
     if subject_kind:
@@ -655,6 +784,12 @@ def estimate(listings, subject):
     median = st.median(r["adjusted_usd_m2"] for r in rows)
     for r in rows:
         r["outlier"] = abs(r["adjusted_usd_m2"] / median - 1) > OUTLIER
+    # Every ad far from the middle (e.g. only two, at $1,000 and $2,400 per m2): none can be called the odd one out,
+    # so all are used and the quote's confidence is low. Before 14 Dec 2026 this crashed.
+    far_apart = all(r["outlier"] for r in rows)
+    if far_apart:
+        for r in rows:
+            r["outlier"] = False
     used = [r["adjusted_usd_m2"] for r in rows if not r["outlier"]]
     same_street = sum(1 for c, r in zip(comparables, rows)
                       if not r["outlier"] and subject.street_id and c.get("street_id") == subject.street_id)
@@ -666,18 +801,23 @@ def estimate(listings, subject):
     else:
         level = neighbourhood_level * (street["factor"] if street else 1.0)
     low, _, high = st.quantiles(used, n=4) if len(used) >= 2 else (level, level, level)
+    if far_apart:  # quartiles of two ads run past both, even below zero
+        low, high = min(used), max(used)
     area = subject.area
 
     def money(x):
         return round(x, -3)
 
     confidence = quote_confidence(subject, used, same_street, street)
-    bank_factor = APPRAISAL_FACTOR * (BANK_FIRST_FLOOR if subject.floor == 1 else 1.0)
+    if far_apart:
+        confidence = ("low", confidence[1])
+    bank_factor = appraisal_factor(subject) * (BANK_FIRST_FLOOR if subject.floor == 1 else 1.0)
     bank = level * area * bank_factor
     sale = (bank * SALE_RANGE[0], bank * SALE_RANGE[1])
     return {
         "ok": True,
         "confidence": confidence[0],          # high, medium or low (quote_confidence)
+        "ads_far_apart": far_apart,  # no ad within OUTLIER of the middle: all used
         "confidence_problems": confidence[1],  # why it is not high, and what would help
         "same_street_comparables": same_street,
         "owner_facts": {"build_year": subject.build_year, "legal_status": subject.legal_status,

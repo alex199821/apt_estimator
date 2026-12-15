@@ -11,6 +11,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import json
+import os
 from pathlib import Path
 import threading
 from typing import Literal
@@ -290,7 +291,7 @@ class LevelCache:
 
     def save(self):
         with self.lock:
-            tmp = self.path.with_suffix(".tmp")
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.{threading.get_ident()}.tmp")  # one per save
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=0))
             tmp.replace(self.path)
 
@@ -413,6 +414,332 @@ def subject_build_quality(photo_urls, model, votes=ERA_VOTES):
     poor = [x for x in seen if x.quality == "poor"]
     pick = poor[0] if len(poor) * 2 > votes else next((x for x in seen if x.quality != "poor"), seen[0])
     return {"poor": len(poor) * 2 > votes, "votes": [x.quality for x in seen], "evidence": pick.evidence}
+
+
+# A second AI as photo inspector (the user, 13 Dec 2026): "modern" covers both a good renovation and a low-cost builder
+# finish. Another model than the program's looks at the photos only, without our label, the text or a price. A flat we
+# call modern is priced as standard when most of three looks see a CHEAP finish; one look names other flats than the
+# next, hence the three. Something missing (a kitchen, sanitary ware, skirting, a loose wire) does not lower a flat:
+# nearly finished counts as finished. Until 14 Dec 2026 a cheap or ORDINARY finish with something unfinished lowered it;
+# that marked finished flats as unfinished, and the user decided to grade flats as they are, also at a cost in accuracy.
+# The inspector's own level did not help (4 closer, 8 farther), nor did letting the two AIs discuss it.
+INSPECTOR_MODEL = "google_genai:gemini-3.1-pro-preview"
+INSPECTOR_PHOTOS = 14  # spread over the whole listing
+INSPECTOR_SIZE = 770
+FINISH_VOTES = 3
+INSPECT_PROMPT = """You are a property inspector for a bank in Tbilisi. These are the photos of one flat, numbered from 1 in the order shown. Report only what can be
+seen. Look closely at floors and skirting, wall and ceiling edges, doors, windows, the kitchen units, tiles and plumbing. Tidy furniture, bright lamps
+and edited light are not quality; a lived-in mess is not a defect. Then choose its renovation level, exactly one:
+""" + "\n".join(f"- {k}: {v}" for k, v in LEVELS.items())
+
+
+class Inspection(BaseModel):
+    findings: list[str] = Field(description="Up to 6 short findings, each with the photo number it is seen in: "
+                                            "materials, workmanship, age, wear, anything missing")
+    finish: Literal["cheap", "ordinary", "good", "high-end", "frame", "not shown"] = Field(
+        description="Materials and workmanship, whatever the age. cheap = low-cost builder finish")
+    unfinished: Literal["yes", "no", "not shown"] = Field(
+        description="In a renovated flat: no kitchen, a gap where an appliance belongs, loose wires, exposed pipes or "
+                    "boiler hoses, raw edges")
+    age_of_renovation: Literal["under 3 years", "3-8 years", "over 8 years", "cannot tell"]
+    level: Literal[tuple(LEVELS)]
+
+
+def _smaller(url):
+    """A photo as a data URL, at most INSPECTOR_SIZE pixels on its longer side."""
+    import io
+    from PIL import Image
+    data = base64.b64decode(_download(url).split(",", 1)[1])
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    im.thumbnail((INSPECTOR_SIZE, INSPECTOR_SIZE))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return f"data:image/jpeg;base64,{base64.b64encode(out.getvalue()).decode()}"
+
+
+def inspect_finish(photo_urls, model):
+    """One look of the photo inspector (an Inspection), or None without photos."""
+    urls = list(photo_urls)
+    if len(urls) > INSPECTOR_PHOTOS:
+        urls = [urls[round(i * (len(urls) - 1) / (INSPECTOR_PHOTOS - 1))] for i in range(INSPECTOR_PHOTOS)]
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_smaller, u), urls) if x]
+    if not images:
+        return None
+    content = [{"type": "text", "text": INSPECT_PROMPT}] + [{"type": "image_url", "image_url": {"url": i}} for i in images]
+    out = model.with_structured_output(Inspection, include_raw=True).invoke([{"role": "user", "content": content}])
+    _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+           getattr(out["raw"], "usage_metadata", None) or {})
+    if out.get("parsing_error") or not out.get("parsed"):
+        raise ValueError(f"unreadable answer: {out.get('parsing_error')}")
+    return out["parsed"]
+
+
+def subject_finish(photo_urls, model, votes=FINISH_VOTES):
+    """{"basic": bool, "votes", "findings"}: basic when most of `votes` looks see a cheap finish (low_cost_finish).
+    None when fewer than two looks could be read: the flat then keeps its level."""
+    import contextvars
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda ctx: ctx.run(_try, lambda u: inspect_finish(u, model), photo_urls),
+                                    contexts) if x]
+    if len(seen) * 2 <= votes:
+        return None
+    hits = [x for x in seen if x.finish == "cheap"]
+    basic = len(hits) * 2 > votes
+    pick = hits[0] if basic else next((x for x in seen if x not in hits), seen[0])
+    return {"basic": basic, "votes": [f"{x.finish}/{'unfinished' if x.unfinished == 'yes' else 'complete'}" for x in seen],
+            "findings": pick.findings}
+
+
+LOW_COST_REASON = "looks modern, but the materials and workmanship are low-cost"
+
+
+def low_cost_finish(finish):
+    """Most looks call the finish cheap. Read from the votes, so answers saved under the older rule count right too."""
+    return bool(finish) and sum(v.startswith("cheap") for v in finish["votes"]) * 2 > FINISH_VOTES
+
+
+def inspected_level(level, finish):
+    """The level to price at: a modern flat with a low-cost finish is standard. Missing parts do not count."""
+    return "standard" if level == "modern" and low_cost_finish(finish) else level
+
+
+# Where a finished flat stands within its renovation level (the user, 13 Dec 2026: an AI evaluator for every flat). It
+# sees the photos, our level and our reason, lists the weak and the strong signs, and says whether the flat is at the
+# weak end, in the middle or at the strong end of the level. When 3 of 4 looks name the same end, the flat is priced
+# half a step that way (estimate.subject_renovation). Gemini Flash Lite with medium thinking did as well as Pro
+# (offline on the 112: 6.13 and 6.13 on two sets of looks, Pro 6.07, without it 6.27) and is about four times faster.
+# Changing the whole level on its verdict did not help, nor did asking this inside assess_condition.
+# Full run on the 112 (2026-12-13_2345), its own effect with and without it: mean miss 6.43 -> 6.32, within 5 / 10% the
+# same 56 / 89 (5 flats moved: 4 closer, 1 farther). A small gain, mostly from flats we price too low.
+PLACE_MODEL = "google_genai:gemini-3.5-flash-lite"
+PLACE_THINKING = "medium"
+PLACE_VOTES = 4
+PLACE_NEED = 3
+PLACE_LEVELS = ("premium", "modern", "standard", "old_livable", "needs_full_renovation")
+PLACE_PROMPT = """You check the work of an appraiser at a bank in Tbilisi. These are the photos of one flat. The levels, from best to worst:
+""" + "\n".join(f"- {k}: {LEVELS[k]}" for k in PLACE_LEVELS) + """
+
+Our appraiser wrote: {level}. Reason: {why}
+
+Look for yourself, room by room: floors and skirting, wall and ceiling edges, doors, windows, kitchen units, tiles, plumbing, radiators, and how old the finishes look. Good light, editing, tidy furniture and decoration are not quality; clutter is not a defect.
+Nearly finished counts as finished: when floors, walls, ceilings, doors and tiles are done, missing light fittings, sanitary ware, kitchen units, skirting or furniture are not a weak sign.
+List the weak signs and the strong signs first, then decide. Our appraiser is usually right, and errors go both ways: say "too generous" or "too strict" only when the photos clearly show another level."""
+
+
+class Place(BaseModel):
+    weak_signs: list[str] = Field(description="Up to 5 things that speak for a LOWER level: cheap materials, age, "
+                                              "wear, poor workmanship, dated taste")
+    strong_signs: list[str] = Field(description="Up to 5 things that speak for a HIGHER level")
+    verdict: Literal["too generous", "right", "too strict"] = Field(
+        description="Our level against what a careful bank appraiser would write down")
+    place_in_level: Literal["weak end", "middle", "strong end"] = Field(
+        description="Against other Tbilisi flats of the level YOU think is right")
+    level: Literal[PLACE_LEVELS]
+    reason: str = Field(description="At most 25 words")
+
+
+def _spread_photos(photo_urls):
+    """Up to INSPECTOR_PHOTOS photos spread over the whole listing, made smaller, as data URLs."""
+    urls = list(photo_urls)
+    if len(urls) > INSPECTOR_PHOTOS:
+        urls = [urls[round(i * (len(urls) - 1) / (INSPECTOR_PHOTOS - 1))] for i in range(INSPECTOR_PHOTOS)]
+    with ThreadPoolExecutor(6) as pool:
+        return [x for x in pool.map(lambda u: _try(_smaller, u), urls) if x]
+
+
+def subject_place(photo_urls, level, why, model, votes=PLACE_VOTES):
+    """{"place": "weak end", "strong end" or None, "votes", "reason"} for a finished flat: the end that PLACE_NEED of
+    the looks name. None when the level is not a finished one or too few looks could be read."""
+    import contextvars
+    if level not in PLACE_LEVELS:
+        return None
+    images = _spread_photos(photo_urls)
+    if not images:
+        return None
+    text = PLACE_PROMPT.format(level=level, why=why or "not given")
+
+    def look(n):
+        shown = images[::-1] if n % 2 else images  # every second look sees the photos in the other order
+        content = [{"type": "text", "text": text}] + [{"type": "image_url", "image_url": {"url": i}} for i in shown]
+        out = model.with_structured_output(Place, include_raw=True).invoke([{"role": "user", "content": content}])
+        _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+               getattr(out["raw"], "usage_metadata", None) or {})
+        return out["parsed"]
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
+    if len(seen) < PLACE_NEED:
+        return None
+    named = [x.place_in_level for x in seen]
+    place = next((p for p, other in (("weak end", "strong end"), ("strong end", "weak end"))
+                  if named.count(p) >= PLACE_NEED and other not in named), None)
+    return {"place": place, "votes": named,
+            "reason": next((x.reason for x in seen if x.place_in_level == place), seen[0].reason)}
+
+
+# The user's renovation categories (14-15 Dec 2026), for the flat being priced only. They replace the place in the level
+# above (estimate.USE_CATEGORIES off = the old way). Three looks by Gemini Flash Lite, photos only, the second with the
+# photos turned round; each is priced by estimate.CATEGORY_USD_M2 and the mean counts. No age of the renovation anywhere:
+# an old one can be beautiful. Saved results, within 5% / mean miss against the levels before: 81 locked flats 25 -> 31,
+# 12.2 -> 12.1%; 143 worked-on 63 -> 63, 7.5 -> 7.6%. So not a proven gain in price; kept because the grades are right.
+# Grading the comparables the same way (2,814 ads) brought nothing.
+CATEGORY_MODEL = "google_genai:gemini-3.5-flash-lite"
+CATEGORY_THINKING = "medium"
+CATEGORY_VOTES = 3
+CATEGORY_NAMES = {6: 'wow', 5: 'good quality', 4: 'standard', 3: 'economy or bad taste', 2: 'old but livable', 1: 'unlivable', 0: 'structural damage'}
+CATEGORIES = {
+    6: 'Wow. Most visitors would say "wow" and remember it. ONE clear design idea runs through the whole flat: colours, ceilings, floors and doors were clearly planned together, or original features (high ceilings, mouldings, parquet, old doors) were restored and carefully set off in every room; or the materials are expensive and custom made throughout. A clean new renovation is not a wow.',
+    5: 'Good quality. Renovated, looks good and well made as a whole, in a clean modern or a restored classic style, with a modern or well restored kitchen and bathroom, in good order. One small dated or cheap thing does not change that.',
+    4: 'Standard. Renovated with ordinary materials, in good order and fine to live in as it is. It may have one or two dated or cheap things, or one fault such as a damp wall in an otherwise good flat.',
+    3: 'Renovated, but with a problem all over the flat: an economy renovation (the cheapest materials, careless work), or bad taste (loud colours, gaudy tiles, heavy patterned wallpaper, showy ceilings in most rooms), or faults in several rooms. A buyer would want to redo much of it.',
+    2: 'Old but livable. Not really renovated, or so long ago that it shows everywhere: old wallpaper, old tiles and plumbing, an old kitchen, old painted doors and windows, worn parquet or linoleum, a stain here or there. But it is whole and kept up: a buyer could live in it as it is for some years before renovating.',
+    1: 'Unlivable, everything has to be redone. Floors, walls or ceilings, kitchen and bathroom have decayed, not just aged: peeling, stained, crumbling or cracked surfaces, broken or rotten floors, rusty or crude exposed pipes, loose wires, filthy or broken kitchen or bathroom. A buyer would renovate all of it BEFORE moving in. People may still be living in it, and one room may look better.',
+    0: 'Serious structural damage. Collapsing or deeply cracked walls or ceilings, sagging floors, a failing roof. Hairline or plaster cracks are not this.',
+}
+CATEGORY_PROMPT = """These are the photos of one flat for sale in Tbilisi. Put it into one category. Be a strict appraiser, not a seller: sellers show the best side.
+
+""" + "\n".join(f"{k}. {v}" for k, v in CATEGORIES.items()) + """
+
+How to decide, in this order:
+A. Has the flat been properly renovated? Look at the bathroom, the kitchen, the floors, the doors and the walls. If most of them are still the old ones or visibly worn, it is 2 or 1, however clean and tidy it is. Then count what has DECAYED (not just old-fashioned) among: walls or ceilings, floors, kitchen, bathroom. Two or more decayed: 1. None or one: 2. One new kitchen or bathroom in an otherwise old flat is still 2. Restored old parts in good order count as renovated.
+B. If it is renovated, start at 4.
+- Down to 3 when most rooms look cheap, badly done or in bad taste. One loud room or one cheap thing is still 4.
+- Up to 5 when the flat as a whole is clearly nicer and better made than an ordinary renovation. Count the dated or cheap signs first: stepped plasterboard ceilings with rows of spotlights, glossy dark kitchen fronts, a moulded shower cabin or a shower curtain, a sink on a pedestal, shiny orange or worn flooring, dark hollow doors, patterned wallpaper, plastic ceiling panels, glossy stretch ceilings, visible pipes or cables. One small sign alone does not keep a nice flat from 5. Two or more signs mean 4. Plain, ordinary rooms with nothing attractive about them are 4 even without any sign.
+- Up to 6 only when the design idea is in most of the rooms shown.
+C. If you still hesitate between two categories, choose the lower one; between 1 and 2 too.
+Also:
+- Judge what stays after the sale: floors, walls, ceilings, mouldings, doors, windows, tiles, plumbing, built-in kitchen. Furniture, art, lamps, curtains and clutter leave with the owner.
+- Good light, wide lenses and edited photos are not quality. Dark or poor photos are not a defect.
+- Nearly finished counts as finished: missing lamps, sanitary ware, kitchen units, skirting or furniture are not a minus.
+- Go by the whole flat. Ignore the building, the entrance, the view and developer renders.
+First write down what you see, the weak points first, then answer."""
+CATEGORY_LEVELS = PLACE_LEVELS + ("ruined",)  # finished flats only: frames and works in progress keep their level
+
+
+class Category(BaseModel):
+    seen: list[str] = Field(description="Up to 8 short facts about floors, walls, ceilings, doors, kitchen and bathroom: "
+                                        "material, workmanship, wear, look")
+    looks: Literal["beautiful", "nice", "plain", "ugly"] = Field(description="How the fixed parts of the flat look")
+    made: Literal["expensive", "good", "ordinary", "cheap"] = Field(description="Materials and workmanship")
+    wear: Literal["none", "a little", "a lot", "broken"] = Field(description="Wear and damage")
+    category: Literal[0, 1, 2, 3, 4, 5, 6] = Field(description="The category number")
+    reason: str = Field(description="At most 25 words")
+
+
+def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
+    """{"looks": [4, 4, 5], "category": the middle one, "reason"} for a finished flat; None when the level is not a
+    finished one or fewer than two looks could be read (the flat then keeps its level)."""
+    import contextvars
+    if level not in CATEGORY_LEVELS:
+        return None
+    images = _spread_photos(photo_urls)
+    if not images:
+        return None
+
+    def look(n):
+        shown = images[::-1] if n % 2 else images  # every second look sees the photos in the other order
+        content = [{"type": "text", "text": CATEGORY_PROMPT}] + \
+                  [{"type": "image_url", "image_url": {"url": i}} for i in shown]
+        out = model.with_structured_output(Category, include_raw=True).invoke([{"role": "user", "content": content}])
+        _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+               getattr(out["raw"], "usage_metadata", None) or {})
+        return out["parsed"]
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
+    if len(seen) < 2:
+        return None
+    middle = sorted(x.category for x in seen)[(len(seen) - 1) // 2]
+    return {"looks": [x.category for x in seen], "category": middle,
+            "reason": next(x.reason for x in seen if x.category == middle)}
+
+
+def category_line(found):
+    """The category in words, for the AIs that read the flat's facts."""
+    return f"{found['category']} of 6, {CATEGORY_NAMES[found['category']]} ({found['reason']})"
+
+
+# A pre-1921 house's class when it was built (the user, 15 Dec 2026: "its more about class of building - initially when
+# built was it high class or low class"; "pay attention to ceiling height and windows not renovation level"): a
+# merchant's or noble's city house against a simple yard house. Wear and renovation are left out on purpose: a first
+# try that judged wear called good houses low for a worn stairwell. The user checked 50 random market ads: about 90%
+# right. Flash Lite, 3 looks, the class most looks give. Priced by estimate.house_class_factor.
+HOUSE_CLASS_PROMPT = """These are the photos of one apartment for sale in an OLD house in Tbilisi. Judge how the HOUSE WAS BUILT, not
+how it is kept or renovated. IGNORE COMPLETELY: the renovation, furniture, paint, floors, kitchen, bathroom, and any
+wear, dirt, peeling plaster or shabby stairwell. A fresh renovation does not make a house high class, and a worn,
+dated or shabby one does not make it low class.
+Look at two things above all:
+1. Ceiling height. Compare with the doors (an ordinary door is about 2.1 m): low (under about 2.8 m), normal (about
+   2.8-3.2 m), high (about 3.2-3.8 m), very high (over about 3.8 m).
+2. Windows of the rooms: their size and proportion (small; ordinary; tall: much taller than wide, reaching near the
+   ceiling), and how many a room has.
+Fixed details count too: moulded cornices or ceiling rosettes, wide or double doors, arched or decorated window
+openings, a decorated facade, stone stairs or iron railings, French balconies.
+First: is this a house built before about 1921? A Soviet block (Khrushchev, Stalin-era, panel) or a new building is
+"no"; "unclear" if the photos cannot tell.
+Then its build class:
+- high: high or very high ceilings AND tall windows (a merchant's or city house), whatever its state;
+- low: low or normal ceilings with small or ordinary windows (a simple yard house, low rooms, small windows), however
+  nicely renovated;
+- unclear: the photos do not show the ceilings and windows well enough."""
+HOUSE_CLASS_PHOTOS = 16  # spread over the whole listing, as in the test on the market ads
+HOUSE_CLASS_VOTES = 3
+
+
+class HouseClass(BaseModel):
+    pre_1921: Literal["yes", "no", "unclear"]
+    ceiling: Literal["low", "normal", "high", "very_high", "not_shown"]
+    window_size: Literal["small", "ordinary", "tall", "not_shown"]
+    windows_per_room: Literal["one", "two_or_more", "mixed", "not_shown"]
+    fixed_details: Literal["yes", "no", "not_shown"] = Field(
+        description="cornices, rosettes, wide doors, arched windows, decorated facade, iron railings")
+    build_class: Literal["high", "low", "unclear"]
+    evidence: str = Field(description="At most 30 words, about ceilings and windows only")
+
+
+def subject_house_class(photo_urls, model, votes=HOUSE_CLASS_VOTES):
+    """{"pre_1921", "build_class", "looks": [[pre_1921, build_class], ...], "evidence"}: what most looks say; None
+    without photos or when fewer than two looks could be read. build_class is "high" or "low" only for a pre-1921
+    house most looks agree on, else None."""
+    import contextvars
+    from collections import Counter
+    urls = list(photo_urls)
+    if len(urls) > HOUSE_CLASS_PHOTOS:
+        urls = [urls[round(i * (len(urls) - 1) / (HOUSE_CLASS_PHOTOS - 1))] for i in range(HOUSE_CLASS_PHOTOS)]
+    with ThreadPoolExecutor(6) as pool:
+        images = [x for x in pool.map(lambda u: _try(_smaller, u), urls) if x]
+    if not images:
+        return None
+
+    def look(_):
+        content = [{"type": "text", "text": HOUSE_CLASS_PROMPT}] + \
+                  [{"type": "image_url", "image_url": {"url": i}} for i in images]
+        out = model.with_structured_output(HouseClass, include_raw=True).invoke([{"role": "user", "content": content}])
+        _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+               getattr(out["raw"], "usage_metadata", None) or {})
+        return out["parsed"]
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
+    if len(seen) < 2:
+        return None
+    pre, n_pre = Counter(x.pre_1921 for x in seen).most_common(1)[0]
+    cls, n_cls = Counter(x.build_class for x in seen).most_common(1)[0]
+    pre = pre if n_pre * 2 > len(seen) else "unclear"
+    cls = cls if pre == "yes" and cls in ("high", "low") and n_cls * 2 > len(seen) else None
+    return {"pre_1921": pre, "build_class": cls, "looks": [[x.pre_1921, x.build_class] for x in seen],
+            "evidence": next((x.evidence for x in seen if x.build_class == cls), seen[0].evidence)}
+
+
+def house_class_line(found):
+    """The house class in words, for the AIs that read the flat's facts."""
+    if not found or not found.get("build_class"):
+        return "pre-1921 house class from the photos: " + ("not a pre-1921 house" if found and found["pre_1921"] == "no"
+                                                            else "unclear")
+    return (f"pre-1921 house class from the photos: {found['build_class']} ({found['evidence']})\n"
+            f"house_class: {found['build_class']}")
 
 
 class EraCache(LevelCache):

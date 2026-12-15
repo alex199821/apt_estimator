@@ -5,7 +5,7 @@ import pytest
 from apartment_estimator import web
 
 FORM = {"neighbourhood": "46", "street": "Datuashvili Street", "area": "76", "floor": "2", "total_floors": "7",
-        "building": "new", "condition": "modern", "lift": "yes"}
+        "building": "new", "condition": "5", "lift": "yes"}
 
 
 def test_the_form_becomes_estimate_arguments():
@@ -29,7 +29,7 @@ def test_a_street_typed_in_english_is_found_by_its_surname():
 
 
 def test_a_typo_gets_suggestions_that_resolve():
-    where = web.resolve_street(38, "Abashidz")  # Vake's Abashidze is stored in Georgian: აბაშიძე ი
+    where = web.resolve_street(38, "Abashadze")  # a typo; Vake's Abashidze is stored in Georgian: აბაშიძე ი
     assert where["status"] == "unknown" and "abashidze i" in where["suggestions"]
     assert web.resolve_street(38, "abashidze i")["status"] == "found"
 
@@ -52,3 +52,10 @@ def test_it_asks_each_missing_fact_once():
     assert len(fields) == len(set(fields)) + 1
     assert {"first_floor", "complex_name", "rooms", "house_number", "build_year", "legal_status", "balcony"} <= set(fields)
     assert fields.index("first_floor") < fields.index("build_year")  # the ones that change the price first
+
+
+def test_a_category_picked_in_the_form_reaches_the_price():
+    f = web.read_form(FORM | {"condition": "3"})
+    assert f["condition"] == "old_livable" and f["renovation_looks"] == [3]
+    f = web.read_form(FORM | {"condition": "white_frame"})
+    assert f["condition"] == "white_frame" and f["renovation_looks"] is None

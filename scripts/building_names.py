@@ -1,6 +1,6 @@
 # The building's identity from listing descriptions (Gemini Flash Lite): complex name and spellings, developer,
 # house number, block. Cached by listing ID in data/building_names.json.
-import json, sys, threading
+import json, os, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -27,7 +27,8 @@ PROMPT = ("Below are descriptions of apartments for sale in Tbilisi, each with i
           "block. Only use what the text says; do not guess.\n\n")
 
 def save():
-    tmp = CACHE.with_suffix(".tmp"); tmp.write_text(json.dumps(cache, ensure_ascii=False)); tmp.replace(CACHE)
+    # Flats are priced side by side: each save has its own temporary file, or one takes away the other's
+    tmp = CACHE.with_name(f"{CACHE.name}.{os.getpid()}.{threading.get_ident()}.tmp"); tmp.write_text(json.dumps(cache, ensure_ascii=False)); tmp.replace(CACHE)
 
 def extract(rows, model, threads=8):
     """rows: [(listing_id, address, text)] -> fills the cache (saved every 50 batches, so a stopped run resumes)."""

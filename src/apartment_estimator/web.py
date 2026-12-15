@@ -15,25 +15,27 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from apartment_estimator import complexes, myhome, streets
+from apartment_estimator.estimate import CATEGORY_LEVEL
 from apartment_estimator.tools import CONDITION_NAMES, client, estimate_price
 
 PORT = 8765
 QUOTES = Path(__file__).resolve().parents[2] / "data" / "form_quotes.jsonl"
 
-# The renovation levels of estimate.RENOVATION_USD_M2, as the form offers them
+# The renovation categories 0-6 (photos.CATEGORIES) and the unfinished levels, as the form offers them
 CONDITIONS = [
-    ("ruined", "Ruined: needs structural repair (cracks, damaged ceilings or roof)"),
-    ("needs_full_renovation", "Needs full renovation: worn out, not pleasant to live in as it is"),
-    ("old_livable", "Old but livable: an old renovation, dated, needs updating"),
-    ("standard", "Standard: ordinary renovation, plain or a bit dated, in good order"),
-    ("modern", "Modern: recent renovation, nothing worn"),
-    ("premium", "Premium: high-end or designer renovation"),
+    ("0", "0. Structural damage: deep cracks, sagging floors, a failing roof"),
+    ("1", "1. Unlivable: everything must be redone before moving in"),
+    ("2", "2. Old but livable: not renovated, or so long ago that it shows everywhere"),
+    ("3", "3. Renovated, but with economy materials, bad taste or faults in several rooms"),
+    ("4", "4. Standard: ordinary materials, in good order"),
+    ("5", "5. Good quality: looks good and well made as a whole, modern or restored classic"),
+    ("6", "6. Wow: one clear design idea through the whole flat, or expensive materials"),
     ("in_progress", "Renovation in progress: not finished"),
     ("white_frame", "White or green frame: plastered, wiring and screed, no finish"),
     ("black_frame", "Black frame: bare walls"),
 ]
-# myhome's condition label -> the closest level (the label is often wrong: the form says so)
-SITE_CONDITION = {1: "modern", 2: "old_livable", 3: "in_progress", 4: "needs_full_renovation", 5: "white_frame",
+# myhome's condition label -> the closest one (the label is often wrong: the form says so)
+SITE_CONDITION = {1: "5", 2: "2", 3: "in_progress", 4: "1", 5: "white_frame",
                   6: "black_frame", 7: "white_frame"}
 FIRST_FLOORS = [("", "not clear"), ("bright", "bright, good daylight"), ("normal", "normal"),
                 ("dark", "dark: windows onto a wall, a narrow yard or a building close by"),
@@ -142,9 +144,11 @@ def read_form(form):
         raise ValueError("Registered as residential or commercial, or leave it as don't know.")
     if form.get("first_floor") not in (None, *dict(FIRST_FLOORS)):
         raise ValueError("Pick the kind of first floor from the list.")
+    category = int(form["condition"]) if form["condition"].isdigit() else None
     text = {k: (str(form.get(k) or "").strip() or None) for k in ("street", "house_number", "complex_name")}
     return f | text | {
-        "building": form["building"], "condition": form["condition"],
+        "building": form["building"], "condition": form["condition"] if category is None else CATEGORY_LEVEL[category],
+        "renovation_looks": None if category is None else [category],
         "no_elevator": form.get("lift") == "no",
         "attic": bool(form.get("attic")), "half_basement": bool(form.get("half_basement")),
         "first_floor": (form.get("first_floor") or None) if f["floor"] == 1 else None,
@@ -195,6 +199,7 @@ def quote(form):
     summary, r = estimate_price.func(
         neighbourhood=str(where.get("urban_id") or f["urban_id"]), area=f["area"], floor=f["floor"],
         total_floors=f["total_floors"], building=f["building"], condition=f["condition"],
+        renovation_looks=f["renovation_looks"],
         no_elevator=f["no_elevator"], rooms=f["rooms"], bedrooms=f["bedrooms"], street=f["street"],
         street_id=where.get("street_id"), complex_name=f["complex_name"], attic=f["attic"],
         half_basement=f["half_basement"], first_floor=f["first_floor"], build_year=f["build_year"],

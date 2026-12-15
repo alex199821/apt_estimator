@@ -1,6 +1,8 @@
 # The algorithm on live listings captured on 8 Dec 2026, checked against the banks' real valuations.
 # Careful: APPRAISAL_FACTOR (0.94) was fitted on these same 3 apartments, so passing here is not proof of
 # accuracy on new ones. Add every new bank-valued apartment here before changing a factor.
+# The band is 8% since 15 Dec 2026 (was 6%): with the user's 0.92 for old flats, "sab" comes out -7.6% (the user:
+# "widen the check of course"); the factor was chosen on the learning, tuned and locked lists, not on these 3.
 import pytest
 
 from apartment_estimator.estimate import Subject, estimate, select
@@ -15,10 +17,10 @@ BANK_CHECKS = [
 
 
 @pytest.mark.parametrize("key,subject,bank", BANK_CHECKS, ids=[c[0] for c in BANK_CHECKS])
-def test_bank_appraisal_within_6_percent(live, key, subject, bank):
+def test_bank_appraisal_within_8_percent(live, key, subject, bank):
     result = estimate(live[key], subject)
     assert result["comparables_used"] >= 8 and result["confidence"] in ("high", "medium", "low")
-    assert abs(result["bank_appraisal"] / bank - 1) <= 0.06
+    assert abs(result["bank_appraisal"] / bank - 1) <= 0.08
 
 
 def test_three_prices_in_order(live):
@@ -62,11 +64,11 @@ def test_a_smaller_comparable_is_brought_down_to_a_bigger_subject():
 
 
 def test_studios_ask_less_per_m2_than_one_bedrooms():
-    one_bedroom = Subject(40, 3, 10, "new", "new", rooms=2, bedrooms=1)
-    studio = _flat(40, room="1", bedroom="1")  # search results give counts as text
+    one_bedroom = Subject(60, 3, 10, "new", "new", rooms=2, bedrooms=1)
+    studio = _flat(60, room="1", bedroom="1")  # search results give counts as text
     assert estimate([studio], one_bedroom)["comparables"][0]["adjusted_usd_m2"] == round(2000 / 0.97)
     # Rooms unknown: no studio correction either way
-    assert estimate([studio], Subject(40, 3, 10, "new", "new"))["comparables"][0]["adjusted_usd_m2"] == 2000
+    assert estimate([studio], Subject(60, 3, 10, "new", "new"))["comparables"][0]["adjusted_usd_m2"] == 2000
 
 
 def test_a_first_floor_is_cut_once_not_twice():
@@ -77,6 +79,18 @@ def test_a_first_floor_is_cut_once_not_twice():
     assert first["asking_level_usd_m2"] == round(2000 * 0.93)
     assert first["bank_appraisal"] == round(2000 * 0.93 * 60 * 0.94, -3)
     assert middle["bank_appraisal"] == round(2000 * 60 * 0.94, -3)
+
+
+def test_an_old_building_gets_the_lower_bank_factor():
+    # The user's 0.92 for old flats (15 Dec 2026); new buildings keep 0.94. Same $2,000/m2 ad, same 60 m2 flat
+    from apartment_estimator.estimate import APPRAISAL_FACTOR, APPRAISAL_FACTOR_OLD
+    assert (APPRAISAL_FACTOR, APPRAISAL_FACTOR_OLD) == (0.94, 0.92)
+    new = estimate([_flat(60)], Subject(60, 3, 10, "new", "new"))
+    old = estimate([{**_flat(60), "status_id": 1}], Subject(60, 3, 10, "old", "new"))
+    assert new["asking_level_usd_m2"] == old["asking_level_usd_m2"] == 2000
+    assert new["bank_appraisal"] == round(2000 * 60 * 0.94, -3)
+    assert old["bank_appraisal"] == round(2000 * 60 * 0.92, -3)
+    assert old["comparables_spread"] == [round(2000 * 60 * 0.92, -3)] * 2
 
 
 def test_an_attic_or_half_basement_flat_is_priced_below_its_floor():
@@ -322,3 +336,113 @@ def test_a_poor_quality_new_building_never_goes_up_and_needs_old_buildings():
     dear_old = [_priced(i, 1, 2000) for i in range(11, 16)]
     assert poor_build_factor(news + dear_old, subject, estimate(news + dear_old, subject)) == 1.0
     assert poor_build_factor(news, subject, estimate(news, subject)) is None
+
+
+def test_place_in_level_moves_the_renovation_half_a_step():
+    from apartment_estimator import estimate as E
+
+    def worth(condition, place=None):
+        return E.subject_renovation(E.Subject(area=60, floor=3, total_floors=9, building="new", condition=condition,
+                                              renovation_place=place))
+    assert worth("modern") == worth("new") == 0
+    assert worth("modern", "strong end") == 75 and worth("modern", "weak end") == -50
+    assert worth("standard", "strong end") == -50 and worth("old", "strong end") == -150
+    assert worth("premium", "strong end") == 150  # nothing above it
+    assert worth("white_frame", "strong end") == -400  # frames have no ends
+
+
+def test_two_ads_far_apart_give_a_low_confidence_price_not_a_crash():
+    from apartment_estimator import estimate as E
+    from apartment_estimator.tools import poor_build_factor
+    def flat(i, usd_m2, status=2):
+        return {"id": i, "area": 60, "floor": 4 + i % 5, "total_floors": 10, "status_id": status, "street_id": i,
+                "condition_id": 1, "price": {"2": {"price_total": usd_m2 * 60, "price_square": usd_m2}}}
+    subject = Subject(60, 3, 10, "new", "new", photo_confidence="high")
+    r = E.estimate([flat(1, 1000), flat(2, 2400)], subject)
+    assert r["ok"] and r["ads_far_apart"] and r["confidence"] == "low"
+    assert r["comparables_used"] == 2 and r["neighbourhood_level_usd_m2"] == 1700
+    assert not any(c["outlier"] for c in r["comparables"])
+    assert r["comparables_spread"] == [round(x * 60 * E.APPRAISAL_FACTOR, -3) for x in (1000, 2400)]
+    # Ads that agree still leave the odd one out
+    near = E.estimate([flat(1, 1900), flat(2, 2000), flat(3, 2100), flat(4, 9000)], subject)
+    assert not near["ads_far_apart"] and near["comparables_used"] == 3
+    # A poor build is still not priced from old flats that disagree this much
+    news = [flat(i, 2000 + i) for i in range(10, 16)]
+    assert poor_build_factor(news + [flat(1, 700, 1), flat(2, 1900, 1)], subject, E.estimate(news, subject)) is None
+
+
+def test_the_category_looks_set_the_renovation_of_a_finished_flat(monkeypatch):
+    from apartment_estimator import estimate as E
+
+    def worth(condition, looks=None, place=None):
+        return E.subject_renovation(E.Subject(area=60, floor=3, total_floors=9, building="new", condition=condition,
+                                              renovation_place=place, renovation_looks=looks))
+    assert worth("modern", [4, 4, 4]) == -100 and worth("standard", [5]) == 0 and worth("modern", [6, 6, 6]) == 100
+    assert worth("modern", [4, 4, 5]) == pytest.approx(-200 / 3)  # the mean of the looks
+    assert worth("old", [2]) == -200 and worth("ruined", [0]) == -550
+    assert worth("white_frame", [1]) == -400 and worth("in_progress", [4]) == -300  # unfinished: by its level
+    assert worth("modern", None, "weak end") == worth("modern", [], "weak end") == -50  # no answer: the old way
+    monkeypatch.setattr(E, "USE_CATEGORIES", False)
+    assert worth("modern", [4, 4, 4]) == 0
+
+
+def test_the_price_per_m2_stops_rising_under_45_m2(monkeypatch):
+    from apartment_estimator import estimate as E
+
+    def level(area):
+        return E.adjust(_flat(45), Subject(area, 3, 10, "new", "new"))
+    assert level(30) == level(45) == pytest.approx(2000)
+    assert level(60) < level(45)
+    monkeypatch.setattr(E, "SMALL_FLAT_M2", 0)
+    assert level(30) > level(45)
+
+
+def test_a_low_class_pre_1921_house_is_cut_by_area_and_renovation():
+    from apartment_estimator import estimate as E
+
+    def cut(house_class, urban_id=67, looks=(3, 3, 3), building="old", floors=2, condition="old"):
+        return E.house_class_factor(E.Subject(area=80, floor=2, total_floors=floors, building=building, condition=condition,
+                                              urban_id=urban_id, house_class=house_class, renovation_looks=list(looks) or None))
+    assert cut("low") == 0.927                       # Sololaki, not renovated
+    assert cut("low", looks=(4, 4, 5)) == 0.978      # renovated (mean category 4 or more)
+    assert cut("low", looks=(4, 3, 4)) == 0.927      # mean 3.7: not renovated
+    assert cut("low", urban_id=1) == 0.963 and cut("low", urban_id=1, looks=(5,)) == 0.992  # outside the old centre
+    assert cut("low", looks=(), condition="new") == 0.978  # no photo category: the condition decides
+    assert cut("high") == cut(None) == 1.0           # only low class is cut
+    assert cut("low", building="new") == cut("low", floors=9) == 1.0  # never a new building or a tall block
+
+
+def test_the_house_class_line_gives_the_class_only_for_a_pre_1921_house():
+    from apartment_estimator import photos
+    assert photos.house_class_line({"pre_1921": "yes", "build_class": "low", "evidence": "normal ceilings"}).endswith(
+        "house_class: low")
+    assert "not a pre-1921 house" in photos.house_class_line({"pre_1921": "no", "build_class": None})
+    assert "house_class:" not in photos.house_class_line(None)
+
+
+def test_the_ads_words_decide_before_the_photos_whether_a_house_is_pre_1921():
+    from apartment_estimator import estimate as E
+    low = {"pre_1921": "yes", "build_class": "low"}
+    assert E.pre_1921_class(low, 3, tag="ხრუშჩოვის") is None            # a Khrushchev block (new_062)
+    assert E.pre_1921_class(low, 3, tag="არასტანდარტული") is None        # Saburtalo, words say nothing (new_046)
+    assert E.pre_1921_class(low, 66, tag="არასტანდარტული") == "low"      # Mtatsminda: the photos decide
+    assert E.pre_1921_class(low, 3, tag="Italian") == "low"              # an Italian yard anywhere
+    assert E.pre_1921_class(low, 66, text="ხრუშჩოვის პროექტი") is None   # the text names a Soviet project
+    assert E.pre_1921_class(low, 3, tag="City", text="იტალიური ეზოს ბინა") == "low"  # the text wins over the tag
+    assert E.pre_1921_class(low, 66, tag="City") is None
+    assert E.pre_1921_class(low, 66, text="in the city center") == "low"  # "city" alone is not a project
+    assert E.pre_1921_class(None, 66) is None
+
+
+def test_an_ss_ge_street_name_finds_its_myhome_street():
+    from apartment_estimator import streets
+    if not streets.table()["names"]:
+        pytest.skip("no street table")
+    assert streets.match(47, "ო.ლორთქიფანიძის ქ.")["name"] == "ლორთქიფანიძე ო"      # O., not M. Lortkipanidze
+    assert streets.match(66, "ალ. ჭავჭავაძის ქ.")["name"] == "ჭავჭავაძე ა"           # genitive against nominative
+    assert streets.match(47, "II კვარტალი - ვაჟა ფშაველა")["name"] == "ვაჟა ფშაველა ii კვარტ"  # the quarter's number
+    assert streets.match(6, "XI მიკრორაიონი, I კვარტალი - თემქა 20ა")["name"] == "თემქა xi მ რ i კვარტ"
+    assert streets.match(38, "ი.ჭავჭავაძის გამზ. 37")["name"] == "chavchavadze i"    # Latin initial i, not Roman I
+    assert streets.match(38, "თამარაშვილის ქ. (ვაკე) 13ი")["street_id"]               # a note after the surname
+    assert streets.match(47, "ქავთარაძის ქ. 19")["how"] == "matched"
+    assert streets.match(47, "Qwertyuiop Street")["street_id"] is None
