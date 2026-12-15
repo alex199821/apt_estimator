@@ -2212,3 +2212,123 @@ ceiling height, windows and fixed details, "high or low class when it was built"
 - Drawn by building and size before the user saw any ad (draw.json): **4 locked, apt_220-223** (1 old, 3 new; 1 small, 1 mid, 2 big), so
   **the locked list is 137**; **12 to learn from, new_112-123** (4 old, 8 new). Weak, in learning: new_112 ("valued at" a figure, no bank named).
 - Photos saved. Not priced. Copies of the files before the change: data/new_batch4/backup.
+- Bank-to-ads ratio per area (the user's idea, 15 Dec 2026, evening; free, saved runs 1739 / 0208 with 0.92 for old):
+  the two lists disagree on which areas the bank values lower (neighbourhoods 6 with 3+ flats on both: correlation
+  -0.43; districts 5: +0.24). Ratio learned on one list, applied to the other: worse every time (neighbourhood +0.12 /
+  +0.24, district +0.21 / +0.46, neighbourhood x building +0.05 / +0.14). As in the 114-flat leave-one-out test of
+  Dec (38-45 within 5% against 43). The gap left after similar ads + street is per flat, not per area. Not built.
+- FIX (15 Dec 2026, the user: "there should be 12 more apartments in learning"): new_112-123 had `tuned: true` (data/new_batch4/add.py
+  built their entries through build_bank_dataset.py, which marks every apt_001-120 as tuned before they were renamed new_). The mark
+  is removed: they are on the learning list. Backup: data/new_batch4/backup/bank_valuations_before_tuned_fix.json. Not priced yet.
+- Most common misses, 5-20% (the user, 15 Dec 2026: "ignore biggest misses, focus on most common"; free, runs 1739 / 0208, 0.92 old):
+  learning 46 of 74, tuned 60 of 112. They sit in every group at about the same rate (new/old, renovated/frame, size, street or
+  not, confidence low or not: 50-78%), so no group rule reaches them. Typical size: 0.5-1.5 renovation steps ($100/m2) from the bank
+  (learning 50%, tuned 37%). Corrections moved them toward the bank 22 / away 18 (tuned 37 / 20); AI appraiser helped 18 / hurt 21
+  (tuned 25 / 28). Photo looks agreeing: learning 7.9 vs 10.5 when they differ by one, tuned the opposite (7.9 vs 5.4). Tuned misses
+  lean low (41 of 60), learning even (24 high, 22 low).
+- Run 2026-12-15_2213 (the user's yes, 15 Dec 2026): the 12 new learning flats new_112-123 priced (0.92 old built in). The 12: 6 within
+  5%, 0 at 5-10%, 5 at 10-20%, 1 over 20%; mean 10.4, lean +1.0. Whole learning list (74 from run 1739 re-scored at 0.92, plus these
+  12) = 86: 29 / 55 / 80 within 5 / 10 / 20%, mean 9.14, lean +1.5. Baseline for the next change on the learning list.
+- 10-20% misses -> 5-10% (the user's new priority, 15 Dec 2026). Learning 86: 25 flats at 10-20% (17 high, 8 low). Traced:
+  7 had ads within 10% and our renovation step pushed them out (many white/black-frame ads raised to a renovated flat);
+  about 7 were pushed low by size/floor corrections (big old flats, small flats, first/top floors); the rest the ads were
+  already off. Smaller renovation steps, free re-score (steps.py; old -100..-250, white -250..-450, black -400..-650):
+  learning best 9.14 -> 8.91 but tuned 7.04 -> 7.3-7.8, and each one moves about as many flats out of 10% as in.
+  One at a time: white -300 learning -0.16 (95% -0.69 to +0.33), tuned +0.52; black -500 0.00; old -150 -0.17 (-0.41 to
+  +0.07), tuned +0.10. The lists disagree: no step change. Size exponent was already swept in Dec (no gain).
+- 10-20% learning flats read one by one against ad text and photos (15 Dec 2026, free). Possible wrong facts, all waiting for the user:
+  - Grades by eye (sheet data/version_test/grade_review/mid_misses/grades_to_check.jpg): new_104 graded 5 partly from staged renders
+    (real photos: bare concrete ceilings, tube lights, laminate; 3-4?): +18.4 -> +13.7 at 3; new_123 4 -> 2-3 (old wallpaper, old
+    parquet, ad "old renovation"): +17.0 -> +11.8 / +14.6; new_019 4 -> 2-3 (old parquet and doors, plastic ceiling panels): +12.2 ->
+    +7.3 / +9.8; new_043 2 -> 1 (grader's own words: peeling ceilings, damaged parquet, dilapidated kitchen; ad "needs renovation"):
+    +12.9 -> +3.4.
+  - Area: new_119 106.14 m2 = 100.14 living + 6 m2 drying room: +15.1 -> +10.1; new_078 60 m2 in the ad, 51 m2 in the registry (new
+    extract pending): +11.2 -> -1.8. But new_014 (147 with extension, 127 in registry) is already -16% at 147: no general rule yet.
+  - Garage/parking included: new_065 (-16, "with basement and garage"); on tuned apt_113 -11, apt_096 -9, apt_047 -6.5 too low,
+    apt_029 +2.5. Optional ("can be bought") ones are not this. Not priced today.
+  - new_061: building under construction, ad says white frame, photos show bare blocks (read as black frame): -11.9.
+  - Steps tried and dropped the same day: smaller renovation steps (lists disagree).
+- The user asked for the locked test of these fixes (15 Dec 2026). Rules written on learning + tuned text only, then frozen
+  (scratch factrules.py): (1) area: use the ad's own smaller living or registry area. On learning it already fails: it also
+  catches new_063 ("internal 47 m2" + 16 m2 balcony; the bank counted 63): -4 -> -25%; learning 9.14 -> 9.22. Not taken to the
+  locked list. (2) Own garage or parking sold with the flat, +$10,000: learning 1 flat 9.14 -> 9.10, tuned 4 flats 7.04 -> 6.93
+  (50/81 -> 51/82). Locked: touches 0 flats in runs 1625 and 0342 (17 locked ads name parking somehow; not looked at), so the
+  locked list cannot judge it. Grade fixes: no rule yet; a fair test needs a changed grader and re-grading every list's photos.
+- CHECKLIST GRADER (the user's yes, 15 Dec 2026; data/version_test/grader2/grader2.py; not in the program). The AI says per part
+  (floors, walls/ceilings, kitchen, bathroom, doors/windows) renovated / old but whole / decayed, plus 3 yes/no questions; code applies
+  the user's rules (2+ decayed -> 1, most parts old -> 2, else 4, cheap/bad taste 3, better and <=1 dated sign 5, design idea 6). One
+  wording fix after 6 visible flats (decay = damage in more than one spot; renders ignored; structural damage inside the flat only).
+  All 291 graded flats re-graded (873 Flash Lite calls, 11.3M tokens in, 1.2M out).
+  - Pure checklist: old flats right (by-eye old-but-livable / needs renovation 15 of 15, today 5), but modern flats graded down
+    (agree 15 of 42, today 27). Prices (free re-score, AI appraiser held fixed): learning 9.14 -> 8.77, tuned 7.04 -> 7.57, locked
+    11.54 -> 11.35 / 11.50 -> 11.34.
+  - Mix (the checklist decides old or renovated; when both say renovated, today's grade): by-eye agreement 68 of 88 (today 63), old
+    flats 15 of 15, all 4 user-confirmed flats right. Learning 9.14 -> 8.68 (-0.46, 95% -0.85 to -0.13; 29/55 -> 30/57), tuned 7.04
+    -> 7.25 (50/81 -> 45/81; lean -1.9 -> -2.6), locked 11.54 -> 11.48 and 11.50 -> 11.50 (totals only). 5 tuned flats called
+    standard by eye are old by the checklist (apt_014, apt_040, apt_095, apt_113, apt_115; sheet disputed_5.jpg), the user to judge;
+    without them tuned +0.16. Waiting for the user.
+- BUILT the grader mix (the user's yes, 15 Dec 2026): photos.USE_CHECKLIST, Checklist, checklist_category, mix_categories;
+  subject_category runs today's 3 looks then the checklist's 3 and mixes. data/photo_categories_subjects.json re-saved with the mixed
+  grades (backup data/version_test/grader2/photo_categories_subjects_before_mix.json). 117 tests pass. PAID learning run 2258 (86):
+  29/55/80 -> 30/58/84, mean 9.14 -> 8.47 (-0.66, 95% -1.24 to -0.18). The 12 flats whose grade changed 13.8 -> 9.4; the other 74
+  8.38 -> 8.32 (run-to-run noise). New learning baseline: run 2258. Tuned not run (free re-score said +0.21 there).
+- Experiments (scientist round, 15 Dec 2026, free, saved runs): E1 valuation date: every learning and tuned flat is from 2026
+  (no older valuations to adjust). E2 too-extreme prices: slope of log(bank/m2) on log(ours/m2) 1.015 learning, 0.998 tuned: no
+  shrink needed; distance from the neighbourhood level does not predict the miss (corr -0.06 / -0.07).
+- Experiments, continued (free; learning = run 2258, tuned = 0208): E3/E4 which ads count (weighted median): by size, same renovation
+  tag, same height class, all three, newest half of ads: none helps both lists (best learning -0.12, tuned +0.27). E5 global knobs:
+  AI weight 0 / 0.15 / 0.35 / 0.5 and street factor power 0.5 / 1.5: all within noise on learning, the current values are at or near
+  the best (street x1.5: learning -0.03, tuned -0.19, not proven). E6 answer key: every learning figure is "stated". E7 where the
+  miss lives: total spread 10.7%; our run-to-run noise 0.6%, ads sampling 2.2%, the rest ~10.5% is the flat itself differing from
+  its ads. E8 a ridge model on 20 facts + district learnt on one list, tested on the other: worse every time (learning +0.15..+0.26,
+  tuned +0.24..+1.78): the leftover miss is not in the facts we hold. Gains now come from correcting wrong facts (as the grader did)
+  and from new information; 86 flats only prove gains of about 0.5 points or more.
+- LOCKED confirmation of the grader mix (the user: "Locked only", 15 Dec 2026), run 2311_holdout, totals only. Same 132 flats as run
+  1625 (0.92 for old): 52/79/107 -> 46/81/110, mean 11.51 -> 11.45 (-0.06, 95% -0.61 to +0.51), lean +1.0 -> -0.1. The 23 flats whose
+  grade changed 10.5 -> 10.6; the other 109 11.72 -> 11.62. All 136 now: 48/84/113, 11.34. No gain on the locked list; the user decides.
+- Second LOCKED run with the grader mix (the user: "run it again", 16 Dec 2026), run 0049_holdout, totals only. Same 133 as run 1625:
+  52/79/108 -> 49/81/110, 11.54 -> 11.61 (+0.07, 95% -0.47 to +0.61); the 23 changed grades 10.5 -> 10.5. All 136 vs first mix run:
+  48/84/113 11.34 -> 51/84/112 11.44; run-to-run spread 1.4% per flat, 8 flats moved over 2%. Confirmed: no gain on the locked list.
+- New batch from the old-ads reader (the user, 16 Dec 2026): 46 flats not looked at before (the "118" I first gave was wrong: it counted
+  reposts). Checked in data/new_batch5/ (candidates.json, photo_repeats.py by photo hashes, sheet1/2.jpg, checked.json): 13 reposts of
+  flats we hold (2 learning, 2 tuned, 9 locked), 4 reposts of each other, 4 with no usable bank figure (2 developer prices, 1 valued
+  before renovation, 1 "over ... last year"), 25 usable (7 with notes). Waiting for the user's split between learning and locked.
+- ADDED (the user: "13 go to learning 12 to locked", 16 Dec 2026): data/new_batch5/add.py (copy of batch 4's, tuned flag stripped from
+  the learning entries). Learning new_124-136 (13, the 4 weaker figures among them), locked 12 drawn by old/new and size (seed
+  202612161, draw.json). Lists now: learning 99, tuned 110, locked 149. No other flat changed; 117 tests pass. Backups: data/new_batch5/backup/.
+  Not priced yet. Bank-valued neighbours for the 99 learning flats: same street 45 without locked figures, 55 with them.
+- BANK-VALUED NEIGHBOURS AS COMPARABLES (the user's idea, 16 Dec 2026; free; data/version_test/bank_neighbours/nb_*.py). Pool: every
+  graded bank-valued flat, locked included on the user's word (292, 127 locked); never the flat itself or a repost (same id, or area
+  within 2.5 m2 with the same floor, street or a bank figure within 4%). Neighbour bank $/m2 corrected for size, floor and renovation
+  grade like ads. Alone it is far worse than ours (same street 13.9 vs 6.6, same area 12.6 vs 7.5 on learning; lean +7%, spread 15-19%).
+  Blend, settings chosen on learning (lean x0.946, area weight 0.1): learning 8.47 -> 8.35 (-0.12, 95% -0.32 to +0.07), tuned 7.04 -> 7.18
+  (+0.14), locked once with settings frozen 11.48 -> 11.41 (-0.08, 95% -0.32 to +0.16). Same building: 1 flat. Neighbours' misses
+  follow a flat's own miss only weakly (corr +0.14 learning, +0.15 tuned; halving by them -0.05). NO GAIN: not built.
+- THE USER'S SIMILAR-FLAT METHOD (16 Dec 2026, data/version_test/bank_neighbours/sim_test.py; settings fixed by the user, nothing
+  tuned): 1-6 most similar bank-valued flats anywhere in Tbilisi (same type, size +-15%, grade +-1, same floor class; locked in the
+  pool, never self or repost), moved to the flat's neighbourhood by the ratio of median ad $/m2 (myhome market file, same type,
+  corrected to renovated/70 m2/middle floor; 87 cells with 15+ ads), 40% in the comparables step (est x (0.6+0.4 N/Lb)^0.75).
+  Found for 70/86 learning, 85/112 tuned, 118/137 locked. Price from similar flats alone: 10.2 vs ours 7.5 (learning), 11.3 vs 7.0
+  (tuned), 15.5 vs 10.7 (locked). Blend: learning 30/58/84 8.47 -> 33/61/84 8.18 (-0.29, 95% -0.90 to +0.28); tuned 7.04 -> 7.62
+  (+0.58, 95% +0.06 to +1.15, worse); locked 51/84/113 11.48 -> 47/79/114 11.92 (+0.44, 95% -0.16 to +1.07, worse). NOT BUILT.
+- BANK / MARKET GAP BY HOUSE TYPE (the user's question, 16 Dec 2026; all 335 priced flats incl. locked on the user's word, every flat
+  scored by a factor learned without it; data/version_test/bank_gap/: gap_table.py, gap_groups.py, gap_level.py, gap_fit.py,
+  gap_by_house_type.png). Overall bank / our price before the factor: new 0.948, old 0.943.
+  Same direction on all three lists: new economy class 0.985 (58), new built 2000-2012 0.999 (21), old Khrushchev 0.894 (13), new
+  class unclear in photos 0.916 (42). Lists disagree: Pre-1921 1.002 (20; 0.98/0.94/1.09), City (8). Price level: an apparent squeeze
+  (cheap 0.89, dear 1.03) came only from sorting by the BANK's $/m2; by OUR $/m2 it is flat (slope -0.03 new, -0.09 old). Size,
+  floor, district: noise. Own ask (174 flats): bank / ask 1.00; Pre-1921 1.09, business 1.06.
+  Factor table (old by series, new by class, small groups pulled to their building's mean, k=10), leave-one-out: all 9.22 -> 9.13
+  (-0.10, 95% -0.35 to +0.16); learning 8.47 -> 8.37, tuned 7.04 -> 7.09, locked 11.48 -> 11.27. Not proven. Not built; the user decides.
+- REJECTED by the user (16 Dec 2026), do not propose again: bank-valued neighbours (same street or area), the user's similar-flat
+  method at 40%, lighter first-floor and small-flat cuts for old houses. The 25 new flats: the user wants them in (being priced).
+- FULL PATTERN SEARCH (the user: "do proper investigation", 16 Dec 2026; data/version_test/bank_gap/gap2-4.py, gap2.out). All 335
+  priced flats, 17 dimensions (house series, class, era, renovated or not, grade 0-6, ad condition, size, rooms, floor, height, our
+  price level, district, bank, seller, site, AI move, street factor). Steady (15+ flats, beyond luck, same side on every list):
+  we are too LOW on new economy -4.5%, new 2000-2012 -5.9%, new first floors -8.1%, old renovated -6.3%, Pre-1921 -8.2%, Old Tbilisi
+  -7.8%, Isani-Samgori -3.9%, new cheapest quarter -3.5%; too HIGH on new not renovated +5.0%. Each alone, leave-one-out: best -0.22
+  (new class); most +0.1 to +0.2 (worse). All at once, learned on two lists, tested on the third: best -0.13, weaker pulling worse.
+  Every house type its own factor, no pulling: 9.22 -> 9.33 (worse); pulled by 10 flats: 9.06 (-0.17, 95% -0.42 to +0.08);
+  only new economy x0.978 (instead of 0.94): 9.09 (-0.14, 95% -0.30 to +0.03), better on all three lists
+  (learning 8.47 -> 8.30, tuned 7.04 -> 6.95, locked 11.48 -> 11.33). Nothing built; the user decides.
+- KEPT (the user, 16 Dec 2026): the grader mix stays in the program (photos.USE_CHECKLIST = True).

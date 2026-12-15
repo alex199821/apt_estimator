@@ -132,3 +132,69 @@ def test_a_category_is_the_middle_of_three_looks(monkeypatch):
     assert of(5, None, None) is None
     assert of(5, 5, 5, level="white_frame") is None  # frames are not graded
     assert photos.subject_category([], "modern", CategoryModel(5, 5, 5)) is None
+
+
+def _checklist(parts, **more):
+    """A Checklist with the five parts in order (floors, walls/ceilings, kitchen, bathroom, doors/windows)."""
+    answers = {"structural_damage": "no", "cheap_or_bad_taste": "no", "dated_or_cheap_signs": 0,
+               "better_than_ordinary": "no", "design_idea": "no", **more}
+    return photos.Checklist(seen=["seen"], **dict(zip(photos.CHECKLIST_PARTS, parts)), **answers)
+
+
+def test_the_checklist_applies_the_users_rules():
+    r, o, d, n = "renovated", "old_but_whole", "decayed", "not_shown"
+    cat = lambda parts, **more: photos.checklist_category(_checklist(parts, **more))
+    assert cat([o, d, d, o, o]) == 1                      # two parts decayed
+    assert cat([o, o, o, r, o]) == 2                      # most parts old, one new bathroom does not change it
+    assert cat([o, o, r, r, n]) == 4                      # half old is not most
+    assert cat([r, r, r, r, r]) == 4
+    assert cat([r, r, r, r, r], cheap_or_bad_taste="yes") == 3
+    assert cat([r, r, r, r, r], better_than_ordinary="yes", dated_or_cheap_signs=1) == 5
+    assert cat([r, r, r, r, r], better_than_ordinary="yes", dated_or_cheap_signs=2) == 4
+    assert cat([r, r, r, r, r], better_than_ordinary="yes", design_idea="yes") == 6
+    assert cat([r, r, r, r, r], structural_damage="yes") == 0
+
+
+def test_the_checklist_decides_only_renovated_or_not():
+    today = lambda c: {"looks": [c] * 3, "category": c, "reason": "today"}
+    check = lambda c: {"looks": [c] * 3, "category": c, "reason": "checklist"}
+    assert photos.mix_categories(today(4), check(2))["category"] == 2   # an old flat the grader called renovated
+    assert photos.mix_categories(today(2), check(1))["category"] == 1
+    assert photos.mix_categories(today(2), check(4))["category"] == 4   # the checklist says renovated: its grade
+    assert photos.mix_categories(today(5), check(4)) == today(5)          # both renovated: today's grade
+    assert photos.mix_categories(today(4), None) == today(4)
+    assert photos.mix_categories(None, check(4)) is None
+    assert photos.mix_categories(None, check(2))["category"] == 2
+
+
+class BothModel:
+    """Today's grader answers `today`, the checklist answers `checklists` (one per look)."""
+    model = "fake"
+
+    def __init__(self, today, checklists):
+        self.today, self.checklists, self.lock = list(today), list(checklists), threading.Lock()
+
+    def with_structured_output(self, schema, include_raw):
+        model = self
+
+        class Bound:
+            def invoke(self, messages):
+                with model.lock:
+                    if schema is photos.Checklist:
+                        return {"raw": None, "parsed": model.checklists.pop(0)}
+                    n = model.today.pop(0)
+                return {"raw": None, "parsed": photos.Category(seen=[], looks="plain", made="ordinary", wear="none",
+                                                               category=n, reason=f"why {n}")}
+        return Bound()
+
+
+def test_subject_category_mixes_both_graders(monkeypatch):
+    monkeypatch.setattr(photos, "_smaller", lambda url: "data:image/jpeg;base64,AA==")
+    r, o, d = "renovated", "old_but_whole", "decayed"
+    old = [_checklist([o, o, o, o, o])] * 3
+    found = photos.subject_category(["a.jpg"], "old_livable", BothModel([4, 4, 3], old))
+    assert found["category"] == 2 and found["checklist"] and "floors old but whole" in found["reason"]
+    new = [_checklist([r, r, r, r, r])] * 3
+    assert photos.subject_category(["a.jpg"], "modern", BothModel([5, 5, 4], new))["category"] == 5
+    monkeypatch.setattr(photos, "USE_CHECKLIST", False)
+    assert photos.subject_category(["a.jpg"], "old_livable", BothModel([4, 4, 3], old))["category"] == 4

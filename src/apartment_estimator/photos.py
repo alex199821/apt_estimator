@@ -618,6 +618,83 @@ First write down what you see, the weak points first, then answer."""
 CATEGORY_LEVELS = PLACE_LEVELS + ("ruined",)  # finished flats only: frames and works in progress keep their level
 
 
+# The checklist (the user's yes, 15 Dec 2026, "lets try and test it for all"; data/version_test/grader2): the grader
+# above described old flats right but often picked a renovated grade for them (by-eye old-but-livable or worse: 5 of 15
+# right). Here the AI only rates each part, and the user's rules A-C of CATEGORY_PROMPT are applied in checklist_category.
+# Alone it grades good renovations too low (by-eye modern: 15 of 42, today 27), so mix_categories uses it only to decide
+# renovated or not. All 291 graded flats re-graded: by-eye agreement 63 -> 68 of 88, old flats 15 of 15, the user's 4
+# checked flats right. Free re-score (AI appraiser held): learning 9.14 -> 8.68, tuned 7.04 -> 7.25, locked 11.54 -> 11.48.
+USE_CHECKLIST = True
+CHECKLIST_PARTS = ("floors", "walls_ceilings", "kitchen", "bathroom", "doors_windows")
+CHECKLIST_PROMPT = """These are the photos of one flat for sale in Tbilisi. Be a strict appraiser, not a seller: sellers show the best side.
+Do NOT give the flat a grade. Describe it, part by part.
+
+First write down what you see, the weak points first.
+
+Then, for each of these parts, say what state it is in:
+floors; walls and ceilings; kitchen; bathroom; doors and windows.
+- renovated: renewed in a renovation and in good order. Restored old features (parquet, doors, mouldings) in good order count as renovated.
+- old_but_whole: not renewed for many years and it shows: old wallpaper, old tiles and plumbing, old kitchen units, old painted doors or windows, worn parquet or linoleum, a stain here or there. Whole and usable. Clean and tidy does not make an old part renovated.
+- decayed: not just old but damaged: peeling, stained or water-marked walls or ceilings, holes or broken plaster, crumbling or cracked surfaces, broken, rotten or badly stained floors, rusty or crude exposed pipes, loose wires, a filthy or broken kitchen or bathroom. Damage in more than one spot makes the part decayed, even if the rest of it is only old.
+- not_shown: no photo shows it.
+
+Then:
+- structural_damage: inside the flat itself, collapsing or deeply cracked walls or ceilings, sagging floors, a failing roof (hairline or plaster cracks are not this; nor is a worn balcony slab).
+- cheap_or_bad_taste: in MOST rooms the renovation uses the cheapest materials with careless work, or is in bad taste (loud colours, gaudy tiles, heavy patterned wallpaper, showy ceilings), or has faults. One loud room or one cheap thing is "no".
+- dated_or_cheap_signs: count these among the renovated parts: stepped plasterboard ceilings with rows of spotlights, glossy dark kitchen fronts, a moulded shower cabin or a shower curtain, a sink on a pedestal, shiny orange or worn flooring, dark hollow doors, patterned wallpaper, plastic ceiling panels, glossy stretch ceilings, visible pipes or cables.
+- better_than_ordinary: the flat as a whole is clearly nicer and better made than an ordinary renovation, in a clean modern or a restored classic style, with a modern or well restored kitchen and bathroom. Plain, ordinary rooms with nothing attractive about them are "no".
+- design_idea: ONE clear design idea runs through most rooms shown (colours, ceilings, floors and doors planned together, or original features restored and set off in every room), or the materials are expensive and custom made throughout. A clean new renovation alone is "no".
+
+Also:
+- Judge what stays after the sale: floors, walls, ceilings, mouldings, doors, windows, tiles, plumbing, built-in kitchen. Furniture, art, lamps, curtains and clutter leave with the owner.
+- Good light, wide lenses and edited photos are not quality. Dark or poor photos are not a defect.
+- Nearly finished counts as finished: missing lamps, sanitary ware, kitchen units, skirting or furniture are not a minus.
+- Some photos may be computer renders or virtually staged rooms (perfect light, placed furniture and decor): ignore them completely and judge only the real photographs. Ignore the building, the entrance and the view too."""
+PartState = Literal["renovated", "old_but_whole", "decayed", "not_shown"]
+
+
+class Checklist(BaseModel):
+    seen: list[str] = Field(description="Up to 8 short facts about floors, walls, ceilings, doors, kitchen and bathroom: "
+                                        "material, workmanship, wear, look; weak points first")
+    floors: PartState
+    walls_ceilings: PartState
+    kitchen: PartState
+    bathroom: PartState
+    doors_windows: PartState
+    structural_damage: Literal["yes", "no"]
+    cheap_or_bad_taste: Literal["yes", "no"]
+    dated_or_cheap_signs: int = Field(description="How many of the listed signs are seen")
+    better_than_ordinary: Literal["yes", "no"]
+    design_idea: Literal["yes", "no"]
+
+
+def checklist_category(c):
+    """The user's rules (CATEGORY_PROMPT A-C) on one checklist: 2+ decayed parts 1, most parts old 2, else renovated 4,
+    cheap or bad taste 3, better made with at most one dated sign 5, with a design idea 6; structural damage 0."""
+    if c.structural_damage == "yes":
+        return 0
+    shown = [getattr(c, p) for p in CHECKLIST_PARTS if getattr(c, p) != "not_shown"]
+    decayed = shown.count("decayed")
+    if decayed >= 2:
+        return 1
+    if shown and (decayed + shown.count("old_but_whole")) * 2 > len(shown):
+        return 2
+    if c.cheap_or_bad_taste == "yes":
+        return 3
+    if c.better_than_ordinary == "yes" and c.dated_or_cheap_signs <= 1:
+        return 6 if c.design_idea == "yes" else 5
+    return 4
+
+
+def checklist_reason(c):
+    """A short reason from a checklist (a dict): the parts that are not renovated, then the first facts seen."""
+    words = {"floors": "floors", "walls_ceilings": "walls/ceilings", "kitchen": "kitchen", "bathroom": "bathroom",
+             "doors_windows": "doors/windows"}
+    parts = ", ".join(f"{words[p]} {c[p].replace('_', ' ')}" for p in CHECKLIST_PARTS
+                      if c[p] in ("old_but_whole", "decayed"))
+    return "; ".join(x for x in [parts] + list(c.get("seen") or [])[:2] if x)[:200]
+
+
 class Category(BaseModel):
     seen: list[str] = Field(description="Up to 8 short facts about floors, walls, ceilings, doors, kitchen and bathroom: "
                                         "material, workmanship, wear, look")
@@ -628,15 +705,9 @@ class Category(BaseModel):
     reason: str = Field(description="At most 25 words")
 
 
-def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
-    """{"looks": [4, 4, 5], "category": the middle one, "reason"} for a finished flat; None when the level is not a
-    finished one or fewer than two looks could be read (the flat then keeps its level)."""
+def _category_looks(images, model, votes):
+    """Today's grader: each look picks the category itself (CATEGORY_PROMPT). {"looks", "category", "reason"} or None."""
     import contextvars
-    if level not in CATEGORY_LEVELS:
-        return None
-    images = _spread_photos(photo_urls)
-    if not images:
-        return None
 
     def look(n):
         shown = images[::-1] if n % 2 else images  # every second look sees the photos in the other order
@@ -645,7 +716,7 @@ def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
         out = model.with_structured_output(Category, include_raw=True).invoke([{"role": "user", "content": content}])
         _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
                getattr(out["raw"], "usage_metadata", None) or {})
-        return out["parsed"]
+        return out["parsed"] if isinstance(out["parsed"], Category) else None
     contexts = [contextvars.copy_context() for _ in range(votes)]
     with ThreadPoolExecutor(votes) as pool:
         seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
@@ -654,6 +725,56 @@ def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
     middle = sorted(x.category for x in seen)[(len(seen) - 1) // 2]
     return {"looks": [x.category for x in seen], "category": middle,
             "reason": next(x.reason for x in seen if x.category == middle)}
+
+
+def _checklist_looks(images, model, votes):
+    """The checklist grader: each look rates the parts (CHECKLIST_PROMPT), checklist_category decides. Or None."""
+    import contextvars
+
+    def look(n):
+        shown = images[::-1] if n % 2 else images
+        content = [{"type": "text", "text": CHECKLIST_PROMPT}] + \
+                  [{"type": "image_url", "image_url": {"url": i}} for i in shown]
+        out = model.with_structured_output(Checklist, include_raw=True).invoke([{"role": "user", "content": content}])
+        _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
+               getattr(out["raw"], "usage_metadata", None) or {})
+        return out["parsed"] if isinstance(out["parsed"], Checklist) else None
+    contexts = [contextvars.copy_context() for _ in range(votes)]
+    with ThreadPoolExecutor(votes) as pool:
+        seen = [x for x in pool.map(lambda n: contexts[n].run(_try, look, n), range(votes)) if x]
+    if len(seen) < 2:
+        return None
+    cats = [checklist_category(x) for x in seen]
+    middle = sorted(cats)[(len(cats) - 1) // 2]
+    return {"looks": cats, "category": middle, "reason": checklist_reason(seen[cats.index(middle)].model_dump())}
+
+
+def mix_categories(today, checklist):
+    """The checklist decides whether the flat is renovated at all: when either grader puts it at 2 or below (old but
+    livable, unlivable, structural damage), the checklist's grade counts; when both call it renovated, today's grade
+    (3-6) counts, as the checklist grades good renovations too low."""
+    if not checklist:
+        return today
+    if today and today["category"] > 2 and checklist["category"] > 2:
+        return today
+    if not today and checklist["category"] > 2:
+        return None
+    return {**checklist, "checklist": True}
+
+
+def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
+    """{"looks": [4, 4, 5], "category": the middle one, "reason"} for a finished flat; None when the level is not a
+    finished one or fewer than two looks could be read (the flat then keeps its level). With USE_CHECKLIST, today's
+    grader and the checklist both look (the checklist after it) and mix_categories decides."""
+    if level not in CATEGORY_LEVELS:
+        return None
+    images = _spread_photos(photo_urls)
+    if not images:
+        return None
+    today = _category_looks(images, model, votes)
+    if not USE_CHECKLIST:
+        return today
+    return mix_categories(today, _checklist_looks(images, model, votes))
 
 
 def category_line(found):
