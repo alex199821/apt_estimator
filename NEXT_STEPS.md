@@ -2332,3 +2332,4 @@ ceiling height, windows and fixed details, "high or low class when it was built"
   only new economy x0.978 (instead of 0.94): 9.09 (-0.14, 95% -0.30 to +0.03), better on all three lists
   (learning 8.47 -> 8.30, tuned 7.04 -> 6.95, locked 11.48 -> 11.33). Nothing built; the user decides.
 - KEPT (the user, 16 Dec 2026): the grader mix stays in the program (photos.USE_CHECKLIST = True).
+- The 25 new flats priced (16 Dec 2026, runs 0220 and 0224_holdout): 13 learning 5/7/10, mean 12.46; all learning 99: 35/65/94, 9.00. Locked totals: 12 new 4/5/10, 12.12; all 149: 55/89/123, 11.53. Restore point: tag best-2026-12-16, data copy data/snapshots/2026-12-16_best/ (147 MB, local).
