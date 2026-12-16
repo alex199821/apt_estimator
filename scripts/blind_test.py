@@ -132,7 +132,7 @@ def build_quality_of(blind, repost_ids, captured):
 
 # The photo inspector's second opinion on each apartment we call modern (photos.subject_finish: majority of 3 looks by
 # another model), decided once and reused: {blind key: {"basic", "votes", "findings"}}
-INSPECT_FINISH = True
+INSPECT_FINISH = False  # the user, 16 Dec 2026: removed, it changed no price (learning and tuned re-priced)
 SUBJECT_FINISH = DATA / "photo_finish_subjects.json"
 
 

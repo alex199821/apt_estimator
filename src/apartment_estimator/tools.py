@@ -46,6 +46,11 @@ def vision_model():
     return get_model(timeout=90, name=LITE_MODEL)
 
 
+# The 3.1 Pro photo inspector: off (the user, 16 Dec 2026). With the grader mix setting the renovation $, its "modern ->
+# standard" changed no price on the learning and tuned flats, and it was a third of the cost of a flat.
+INSPECTOR = False
+
+
 @lru_cache
 def inspector_model():
     return get_model(timeout=240, name=photos.INSPECTOR_MODEL)
@@ -140,7 +145,7 @@ def photo_line(listing):
     if not seen:
         return "renovation level from the photos: no photos"
     level, reason = seen.level, seen.reason
-    if level == "modern":  # the photo inspector's second opinion (photos.subject_finish)
+    if INSPECTOR and level == "modern":  # the photo inspector's second opinion (photos.subject_finish)
         try:
             finish = photos.subject_finish(urls, inspector_model())
         except Exception:

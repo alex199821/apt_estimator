@@ -2453,3 +2453,5 @@ ceiling height, windows and fixed details, "high or low class when it was built"
   fresh): within 3/5/7.5/10/12.5/15/20%, >20, mean: before 36/59/77/89/102/113/126, 23, 11.14 -> fresh run
   39/61/78/92/105/114/126, 23, 10.69. Only the Lite answers put into the saved runs: 37/59/73/92/103/109/126, 23,
   11.06 (Lite differs on 98 flats). No loss. Committed 16 Dec 2026.
+- INSPECTOR REMOVED (the user, 16 Dec 2026): tools.INSPECTOR and blind_test.INSPECT_FINISH False. It changed no price on
+  learning or tuned. The locked Flash Lite run above still had it on (mostly its saved verdicts).
