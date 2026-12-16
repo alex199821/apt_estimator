@@ -4,9 +4,15 @@ version = "0.1.0"
 description = "The quote API in front of the engine: a listing link or an upload in, a quote job out"
 requires-python = ">=3.11"
 dependencies = [
+    "alembic>=1.20.1",
     "apartment-estimator",
+    "email-validator>=2.4.0",
     "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
+    "pwdlib[argon2]>=0.4.2",
+    "pyjwt>=2.15.1",
     "python-multipart>=0.0.9",
+    "sqlalchemy>=2.0",
     "uvicorn>=0.30",
 ]
 

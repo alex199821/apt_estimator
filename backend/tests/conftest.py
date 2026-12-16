@@ -1,0 +1,37 @@
+"""Every test runs on a real PostgreSQL: a throwaway database made on the project's server (docker compose up -d db,
+port 5434), migrated once, emptied before each test and dropped at the end of the run."""
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from app import db
+from app.store import Store
+
+
+@pytest.fixture(scope="session")
+def database():
+    server = make_url(db.url())
+    name = f"apt_test_{uuid.uuid4().hex[:8]}"
+    admin = create_engine(server.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'CREATE DATABASE "{name}"'))
+    except Exception as e:
+        pytest.exit(f"No PostgreSQL for the tests at {server.host}:{server.port} (start it: docker compose up -d db): {e}")
+    address = server.set(database=name).render_as_string(hide_password=False)
+    db.migrate(address)
+    yield address
+    with admin.connect() as c:
+        c.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    admin.dispose()
+
+
+@pytest.fixture
+def store(database):
+    s = Store(database, migrate=False)
+    with s.engine.begin() as c:
+        c.execute(text("TRUNCATE quotes, listings, users RESTART IDENTITY CASCADE"))
+    yield s
+    s.engine.dispose()

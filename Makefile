@@ -4,7 +4,7 @@ PORT ?= 8000
 GCLOUD_CONFIG ?= $(HOME)/.config/gcloud-sasha
 export GCLOUD_ADC ?= $(GCLOUD_CONFIG)/application_default_credentials.json
 
-.PHONY: help install test test-engine test-backend lint run login crawl build up down logs restart shell
+.PHONY: help install test test-engine test-backend lint run login crawl build up down logs restart shell db psql
 
 help:  ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -18,13 +18,19 @@ test: test-engine test-backend  ## Run all tests (no network, no model calls)
 test-engine:  ## Engine tests
 	cd engine && uv run pytest -q
 
-test-backend:  ## Backend tests
+test-backend: db  ## Backend tests (on a throwaway PostgreSQL database, dropped afterwards)
 	cd backend && uv run pytest -q
 
 lint:  ## Check the code for undefined names and unused imports
 	uvx ruff check --select F821,F811,F401 engine/src backend/app
 
-run:  ## Start the API here, without Docker (http://localhost:8000/docs)
+db:  ## Start PostgreSQL in Docker (this Mac's port 5434; data kept in the pgdata volume)
+	docker compose up -d --wait db
+
+psql:  ## Open a SQL prompt on the database
+	docker compose exec db sh -c 'psql -U "$$POSTGRES_USER" "$$POSTGRES_DB"'
+
+run: db  ## Start the API here, without Docker (http://localhost:8000/docs)
 	cd backend && uv run uvicorn app.main:app --reload --port $(PORT)
 
 login:  ## Google login for Gemini (opens the browser)

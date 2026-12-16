@@ -14,6 +14,8 @@ RUN uv sync --frozen --no-dev --no-install-local
 COPY engine/src /app/engine/src
 COPY engine/scripts /app/engine/scripts
 COPY backend/app /app/backend/app
+COPY backend/alembic.ini /app/backend/alembic.ini
+COPY backend/migrations /app/backend/migrations
 RUN uv sync --frozen --no-dev && rm -f /app/engine/scripts/bank_figures.py
 
 EXPOSE 8000
