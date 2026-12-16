@@ -38,7 +38,7 @@ from langchain.tools import tool
 
 from apartment_estimator.estimate import (APPRAISAL_FACTOR, APPRAISAL_FACTOR_OLD, BEDROOM_CATEGORIES, SIZE_BANDS,
                                           bedroom_category, first_floor_kind, size_band)
-from apartment_estimator.model import get_model
+from apartment_estimator.model import LITE_MODEL, get_model
 from apartment_estimator import photos
 from apartment_estimator.photos import assess_condition
 from apartment_estimator import myhome, research, reposts, tools
@@ -66,7 +66,7 @@ SUBJECT_LEVELS = photos.LevelCache(photos.SUBJECT_CACHE)  # each apartment's pho
 RECHECK_PHOTOS = False  # --recheck-photos: decide the levels again (and replace the saved ones)
 # A new building that its photos show is a poor-quality build is priced halfway to old (Soviet) buildings
 # (photos.subject_build_quality, tools.estimate_price poor_build; 12 Dec 2026, for apt_077)
-POOR_BUILD = True
+POOR_BUILD = False  # off since 16 Dec 2026 with tools.POOR_BUILD_CUT: the photo check is not needed
 # Each new-building apartment's building era and class, from its photos and its reposts' photos (majority of 3
 # checks), decided once and reused: {blind key: {"era", "building_class", "building_shown", "evidence", "votes",
 # "photos", "reposts"}}
@@ -88,7 +88,7 @@ def building_era_of(blind, repost_ids, captured):
         pages = reposts.read(repost_ids)
         own = subject_photos(blind)
         urls = reposts.unique_photos(own, [u for _, s in pages for u in reposts.photo_urls(s)])
-        era = photos.subject_era(urls, get_model(timeout=180, temperature=0))
+        era = photos.subject_era(urls, get_model(timeout=180, temperature=0, name=LITE_MODEL))  # Flash Lite, 16 Dec 2026
     except Exception as e:
         captured["era_error"] = f"{type(e).__name__}: {e}"
         return None
@@ -408,6 +408,17 @@ def area_parts_of(blind, answer, research):
         return {}
 
 
+def basement_of(blind, answer, research):
+    """Basement m2 inside the listed area (scripts/description_facts.basement_part); None on an error."""
+    import description_facts
+    try:
+        return description_facts.basement_part(answer["id"], blind["apartment"]["area_m2"], " ".join(
+            str(v or "") for v in blind["description"].values()), research).get("basement_m2")
+    except Exception as e:
+        print(f"basement not read: {type(e).__name__}", flush=True)
+        return None
+
+
 def description_facts_of(blind, answer):
     """What the blind description states (Gemini Flash Lite, cached by listing ID in data/description_facts.json):
     the street the building is on (the tool moves the flat there when it is not the listed street) and whether
@@ -467,7 +478,7 @@ def first_floor_of(blind, answer, model):
     building = {"new": "new", "old": "old"}.get(str(blind["apartment"].get("building") or "").lower())
     if building == "new" and "windows" not in seen.get(blind["key"], {"windows": None}):
         try:
-            windows = photos.assess_windows(subject_photos(blind), get_model(timeout=120, temperature=0))
+            windows = photos.assess_windows(subject_photos(blind), get_model(timeout=120, temperature=0, name=LITE_MODEL))
         except Exception:
             windows = None
         if windows:
@@ -493,6 +504,7 @@ def section(text, name):
 
 
 def run_one(blind, answer, model):
+    lite = get_model(timeout=240, name=LITE_MODEL)  # photo checks on Flash Lite (the user, 16 Dec 2026)
     own_ids = [answer["id"], *answer.get("duplicate_listings", [])]
     captured = {}
     started = time.time()
@@ -503,12 +515,12 @@ def run_one(blind, answer, model):
     captured["corrections"] = corrections
     # The renovation level comes from the photos (photos only: no text, no site label), decided once per apartment
     # and then reused. Only when they show no interior does the model choose it from the text.
-    seen = inspected(blind, photo_verdict(blind, model, captured), captured)
+    seen = inspected(blind, photo_verdict(blind, lite, captured), captured)  # Flash Lite, 16 Dec 2026
     photo_level = seen.level if seen and seen.level != "unclear" else None
     category = category_of(blind, seen, captured)
     house = house_class_of(blind, captured)
     renovation_place = None if category else place_of(blind, seen, captured)
-    first_floor = first_floor_of(blind, answer, model)
+    first_floor = first_floor_of(blind, answer, lite)
 
     loc, flat = blind["location"], blind["apartment"]
     research_calls = captured.setdefault("research", [])
@@ -560,6 +572,7 @@ def run_one(blind, answer, model):
         stated = description_facts_of(blind, answer)
         plan = layout_of(blind, answer)
         parts = area_parts_of(blind, answer, building_research)
+        basement_m2 = basement_of(blind, answer, building_research)
         if corrections:  # the description's facts, whatever the agent passes
             neighbourhood, area, floor = loc["neighbourhood"], flat["area_m2"], flat["floor"]
             building = flat.get("building") or building
@@ -572,7 +585,7 @@ def run_one(blind, answer, model):
                     complex_name=complex_name or complex_name_of(blind, answer),
                     description_street=building_street or stated.get("street"), attic=bool(stated.get("attic")),
                     half_basement=bool(stated.get("half_basement")), first_floor=first_floor,
-                    duplex=bool(plan.get("duplex")), outdoor_m2=parts.get("outdoor_m2"),
+                    duplex=bool(plan.get("duplex")), outdoor_m2=parts.get("outdoor_m2"), basement_m2=basement_m2,
                     extension=bool(parts.get("extension")),
                     exclusive_floor=bool(plan.get("whole_floor") or plan.get("private_lift")),
                     photo_confidence=(seen.confidence if photo_level else "none") if seen else None,
@@ -641,6 +654,7 @@ def run_one(blind, answer, model):
         "half_basement": (captured.get("args") or {}).get("half_basement"),
         "duplex": (captured.get("args") or {}).get("duplex"),
         "outdoor_m2": (captured.get("args") or {}).get("outdoor_m2"),
+        "basement_m2": (captured.get("args") or {}).get("basement_m2"),
         "extension": (captured.get("args") or {}).get("extension"),
         "exclusive_floor": (captured.get("args") or {}).get("exclusive_floor"),
         "first_floor": (captured.get("args") or {}).get("first_floor"),

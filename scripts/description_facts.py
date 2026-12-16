@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(ROOT / "src"))
 from dotenv import load_dotenv; load_dotenv(ROOT / ".env", override=False)
-from apartment_estimator.model import get_model
+from apartment_estimator.model import LITE_MODEL, get_model
 CACHE = ROOT / "data/description_facts.json"
 cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
 lock = threading.Lock()
@@ -71,12 +71,14 @@ LAYOUTS = ROOT / "data/layout_facts.json"  # listing ID -> Layout, apart from CA
 layouts = json.loads(LAYOUTS.read_text()) if LAYOUTS.exists() else {}
 
 
+# The layout, area-parts and basement readers run on Flash Lite (the user, 16 Dec 2026: no worse than 3.8 Flash on the
+# learning flats).
 def layout(listing_id, text, model=None):
     """What the description says of the flat's layout (duplex, whole floor, own lift), read once per listing."""
     if str(listing_id) not in layouts:
         if not (text or "").strip():
             return {}
-        model = model or get_model(name="google_genai:gemini-3.8-flash", timeout=120)
+        model = model or get_model(name=LITE_MODEL, timeout=120)
         out = model.with_structured_output(Layout).invoke(
             "This describes one apartment for sale in Tbilisi. Answer only from what the text says; false when it "
             "does not say.\n\n" + text[:2500]).model_dump()
@@ -95,6 +97,34 @@ class AreaParts(BaseModel):
                             "storeroom added on top of the listed area")
 
 
+class BasementPart(BaseModel):
+    basement_m2: float | None = Field(description="m2 of the flat's own basement, cellar or storeroom ONLY when the text "
+                                      "says it is part of the listed total area (living area + basement = total). Null "
+                                      "when it gives no number, when it comes on top of the listed area ('83 m2 + 30 m2 "
+                                      "half-basement as a gift', '57.7 m2 + 6 m2 storeroom'), when it is shared with "
+                                      "neighbours, or when it is a lived-in level of the flat (a duplex whose lower floor "
+                                      "is a half-basement)")
+
+
+BASEMENTS = ROOT / "data/basement_parts.json"  # listing ID and a hash of the text read -> BasementPart (16 Dec 2026)
+basement_cache = json.loads(BASEMENTS.read_text()) if BASEMENTS.exists() else {}
+
+
+def basement_part(listing_id, area, text, research=None):
+    """The basement m2 counted inside the listed area, from its description and the research (own cache, so the
+    saved outdoor readings stay as they are)."""
+    body = f"{(text or '')[:2500]}\n\nFound in the flat's other listings:\n{(research or '')[:2500]}"
+    key = f"{listing_id}:{hashlib.sha1(body.encode()).hexdigest()[:10]}"
+    if key not in basement_cache:
+        out = get_model(name=LITE_MODEL, timeout=120).with_structured_output(BasementPart).invoke(
+            f"This is about one apartment for sale in Tbilisi, listed total area {area} m2. Answer only from what the text "
+            "says.\n\n" + body).model_dump()
+        with lock:
+            basement_cache[key] = out
+            BASEMENTS.write_text(json.dumps(basement_cache, ensure_ascii=False))
+    return basement_cache[key]
+
+
 PARTS = ROOT / "data/area_parts.json"  # listing ID and a hash of the text read -> AreaParts
 parts_cache = json.loads(PARTS.read_text()) if PARTS.exists() else {}
 
@@ -104,7 +134,7 @@ def area_parts(listing_id, area, text, research=None):
     body = f"{(text or '')[:2500]}\n\nFound in the flat's other listings:\n{(research or '')[:2500]}"
     key = f"{listing_id}:{hashlib.sha1(body.encode()).hexdigest()[:10]}"
     if key not in parts_cache:
-        out = get_model(name="google_genai:gemini-3.8-flash", timeout=120).with_structured_output(AreaParts).invoke(
+        out = get_model(name=LITE_MODEL, timeout=120).with_structured_output(AreaParts).invoke(
             f"This is about one apartment for sale in Tbilisi, listed total area {area} m2. Answer only from what the text "
             "says.\n\n" + body).model_dump()
         with lock:

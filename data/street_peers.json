@@ -6788,5 +6788,13 @@
   ],
   "model": "gemini-3.8-flash",
   "date": "2026-12-16"
+ },
+ "29:8737": {
+  "street": "აბაშიძე-ორბელიანის ქ.",
+  "street_class": "developing residential street in Didi Digomi",
+  "known": false,
+  "peers": [],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-16"
  }
 }

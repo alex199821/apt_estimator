@@ -63,10 +63,11 @@ def test_a_smaller_comparable_is_brought_down_to_a_bigger_subject():
     assert 1925 <= r["comparables"][0]["adjusted_usd_m2"] <= 1935
 
 
-def test_studios_ask_less_per_m2_than_one_bedrooms():
+def test_studios_get_no_correction_since_16_dec():
+    # The studio factor 0.97 was removed (the user, 16 Dec 2026: no gain on the learning flats)
     one_bedroom = Subject(60, 3, 10, "new", "new", rooms=2, bedrooms=1)
     studio = _flat(60, room="1", bedroom="1")  # search results give counts as text
-    assert estimate([studio], one_bedroom)["comparables"][0]["adjusted_usd_m2"] == round(2000 / 0.97)
+    assert estimate([studio], one_bedroom)["comparables"][0]["adjusted_usd_m2"] == 2000
     # Rooms unknown: no studio correction either way
     assert estimate([studio], Subject(60, 3, 10, "new", "new"))["comparables"][0]["adjusted_usd_m2"] == 2000
 
@@ -167,8 +168,8 @@ def test_a_first_floor_in_a_soviet_block_gets_at_least_its_own_cut():
     f = lambda floors, building="old", floor=1, **kw: E.subject_floor_factor(Subject(60, floor, floors, building, "new", **kw))
     assert f(9, first_floor="normal") == f(5) == E.SOVIET_FIRST_FLOOR
     assert f(9, first_floor="low_quality") == 0.89  # a deeper cut by its kind stays
-    assert f(2, first_floor="normal") == 0.98  # a low old house is not a Soviet block
-    assert f(9, "new", first_floor="normal") == 0.92
+    # a low old house is not a Soviet block; "normal" is an ordinary first floor since 16 Dec 2026 (was 0.98 / 0.92)
+    assert f(2, first_floor="normal") == f(9, "new", first_floor="normal") == E.MARKET_FIRST_FLOOR
     assert f(9, floor=3) == 1.0
 
 
@@ -202,7 +203,9 @@ def test_a_big_terrace_and_an_extension_count_for_less():
     from apartment_estimator import estimate as E
     f = lambda area, building="new", floors=9, **kw: Subject(area, 5, floors, building, "new", **kw)
     assert E.terrace_factor(f(97)) == E.terrace_factor(f(60, outdoor_m2=10)) == E.terrace_factor(f(97, "old", outdoor_m2=36)) == 1.0
-    assert 0.87 < E.terrace_factor(f(97, outdoor_m2=36)) < 0.89
+    # since 16 Dec 2026 the cut starts at 30% of the area: 25% is free, 36 of 97 m2 (37%) is cut
+    assert E.terrace_factor(f(60, outdoor_m2=15)) == 1.0
+    assert 0.93 < E.terrace_factor(f(97, outdoor_m2=36)) < 0.95
     assert E.extension_factor(f(96, "old", 6, extension=True)) == E.EXTENSION_FACTOR
     assert E.extension_factor(f(96, "old", 2, extension=True)) == E.extension_factor(f(96, extension=True)) == 1.0
 
@@ -278,9 +281,9 @@ def test_a_new_building_is_priced_by_its_class_against_the_mix():
         got = E.estimate(comps, Subject(**subject, building_era="2000-2012", building_class=cls))
         assert got["neighbourhood_level_usd_m2"] == round(2000 * k)
     assert E.estimate(comps, Subject(**subject, building_class="comfort"))["neighbourhood_level_usd_m2"] == 2000
-    # a comparable known to be economy is lifted to the mix before it prices a comfort flat
+    # economy has no factor since 16 Dec 2026 (the user): an economy comparable counts as it asks
     mixed = comps[:5] + [flat(100 + i, 1860, "economy") for i in range(5)]
-    assert E.estimate(mixed, Subject(**subject, building_class="comfort"))["neighbourhood_level_usd_m2"] == 2000
+    assert E.estimate(mixed, Subject(**subject, building_class="comfort"))["neighbourhood_level_usd_m2"] == 1930
     old_building = {**subject, "building": "old"}  # a Soviet building: no class factor
     assert E.adjust(comps[0], Subject(**old_building, building_class="economy")) == E.adjust(comps[0], Subject(**old_building))
 
@@ -446,3 +449,11 @@ def test_an_ss_ge_street_name_finds_its_myhome_street():
     assert streets.match(38, "თამარაშვილის ქ. (ვაკე) 13ი")["street_id"]               # a note after the surname
     assert streets.match(47, "ქავთარაძის ქ. 19")["how"] == "matched"
     assert streets.match(47, "Qwertyuiop Street")["street_id"] is None
+
+
+def test_a_basement_inside_the_listed_area_counts_for_less():
+    # The user, 16 Dec 2026: a basement counted in the listed m2 is priced at BASEMENT_WEIGHT of a living m2
+    from apartment_estimator import estimate as E
+    f = lambda area, **kw: Subject(area, 3, 9, "old", "new", **kw)
+    assert E.basement_factor(f(80)) == E.basement_factor(f(80, basement_m2=80)) == 1.0
+    assert abs(E.basement_factor(f(100, basement_m2=20)) - (1 - (1 - E.BASEMENT_WEIGHT) * 0.2)) < 1e-9

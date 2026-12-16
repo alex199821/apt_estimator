@@ -16,7 +16,7 @@ name from the description if it gives one, and the street the description says t
 sometimes list a flat under a better-known street nearby). Set attic only when the flat itself is an attic
 (mansard) floor, and half_basement only when it is partly below street level. On a first floor, set first_floor
 when the description or photos make its kind clear: italian_yard, run_down_yard, low_quality, dark, own_garden, bright or normal. Then call
-estimate_price once with the apartment's facts, street, complex_name, description_street, attic, half_basement, duplex, exclusive_floor, outdoor_m2, extension,
+estimate_price once with the apartment's facts, street, complex_name, description_street, attic, half_basement, duplex, exclusive_floor, outdoor_m2, basement_m2, extension,
 first_floor, rooms and bedrooms
 included when known, and photo_confidence: the confidence read_listing's photo check gave the renovation level
 (or "none" when the photos show no interior), and renovation_looks or renovation_place and house_class when read_listing gives them. With a link, pass its listing_id in

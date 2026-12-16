@@ -11,6 +11,12 @@ PRIORITY_HEADERS = {
 }
 
 
+# Flash Lite for the photo and text checks (the user, 16 Dec 2026): on the learning flats their answers were no worse
+# than a second 3.8 Flash run. The research agent, the AI appraiser and the description reader (listing_facts) stay on
+# AI_MODEL: the reader on Flash Lite misread neighbourhoods and areas (new_044, new_118) and moved prices a lot.
+LITE_MODEL = "google_genai:gemini-3.5-flash-lite"
+
+
 def get_model(priority=False, timeout=None, name=None, tries=2, temperature=None, thinking=None):
     # name: which model, e.g. "google_genai:gemini-3.8-flash" (default: AI_MODEL from .env)
     # tries: how many times one call is sent before it counts as failed (2 = first try + 1 re-send)

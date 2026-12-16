@@ -8,7 +8,7 @@ from pathlib import Path
 from langchain.tools import tool
 
 from apartment_estimator import myhome
-from apartment_estimator.model import get_model
+from apartment_estimator.model import LITE_MODEL, get_model
 from apartment_estimator import appraiser, complexes, photos, street_peers, streets
 from apartment_estimator.photos import assess_condition
 from apartment_estimator import estimate as E
@@ -42,7 +42,8 @@ def client():
 
 @lru_cache
 def vision_model():
-    return get_model(timeout=90)
+    # 16 Dec 2026 (the user): on Flash Lite; a 99-flat learning test found its answers no worse than a second 3.8 Flash run
+    return get_model(timeout=90, name=LITE_MODEL)
 
 
 @lru_cache
@@ -90,6 +91,10 @@ def rescale(result, k):
     for key in ("likely_sale", "liquidation"):
         result[key] = [round(x * k, -3) for x in result[key]]
     return result
+
+
+# The poor-build cut is off (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit): 2 flats 7.2 -> 2.0%).
+POOR_BUILD_CUT = False
 
 
 def poor_build_factor(listings, subject, result):
@@ -241,7 +246,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                    bedrooms: int | None = None, street: str | None = None, street_id: int | None = None,
                    complex_name: str | None = None, description_street: str | None = None,
                    attic: bool = False, half_basement: bool = False, duplex: bool = False,
-                   exclusive_floor: bool = False, outdoor_m2: float | None = None, extension: bool = False,
+                   exclusive_floor: bool = False, outdoor_m2: float | None = None, basement_m2: float | None = None,
+                   extension: bool = False,
                    first_floor: str | None = None,
                    photo_confidence: str | None = None, renovation_place: str | None = None,
                    renovation_looks: list[int] | None = None, build_year: int | None = None,
@@ -267,6 +273,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     duplex: true if the flat has two or more levels joined inside. exclusive_floor: true only if the flat takes up
     the whole floor of its building or has its own private lift; being called a penthouse is not enough.
     outdoor_m2: the m2 of its own terrace, veranda and balconies, only when they are inside the given area.
+    basement_m2: the m2 of its own basement, cellar or storeroom, only when the text says they are inside the given
+    area (living area + basement = total); not for one that comes on top of it or is shared.
     extension: true only if part of its area was added later by an extension built onto the building.
     half_basement: true only if the flat itself is partly below street level (half-basement, semi-basement,
     "lower first floor"); not for a flat with a basement storeroom, nor for a raised ("high") first floor.
@@ -321,7 +329,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                       condition=condition, no_elevator=no_elevator, rooms=rooms, bedrooms=bedrooms,
                       street_id=street_id, urban_id=urban_id,
                       complex_name=complex_name, attic=attic, half_basement=half_basement,
-                      duplex=duplex, exclusive_floor=exclusive_floor, outdoor_m2=outdoor_m2, extension=extension,
+                      duplex=duplex, exclusive_floor=exclusive_floor, outdoor_m2=outdoor_m2, basement_m2=basement_m2,
+                      extension=extension,
                       first_floor=first_floor if floor == 1 else None, photo_confidence=photo_confidence,
                       renovation_place=renovation_place if renovation_place in ("weak end", "strong end") else None,
                       renovation_looks=renovation_looks or None,
@@ -354,7 +363,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     result = estimate(listings, subject)
     # Measured before the appraiser's blend, applied after it
     poor_factor = (poor_build_factor(listings, subject, result)
-                   if poor_build and building == "new" and not made_new and result["ok"] else None)
+                   if POOR_BUILD_CUT and poor_build and building == "new" and not made_new and result["ok"] else None)
     if made_new:
         result["building_from_complex"] = complex_name
     if moved:
@@ -408,6 +417,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
          if E.is_luxury_top(subject) else "") +
         (f"Its {outdoor_m2:g} m2 of terrace and balconies count for less (x{E.terrace_factor(subject):.2f}).\n"
          if E.terrace_factor(subject) != 1.0 else "") +
+        (f"Its {basement_m2:g} m2 of basement count for less (x{E.basement_factor(subject):.2f}).\n"
+         if E.basement_factor(subject) != 1.0 else "") +
         (f"Priced as a flat enlarged by an extension (x{E.EXTENSION_FACTOR}).\n" if E.extension_factor(subject) != 1.0 else "") +
         (f"Priced as a half-basement (x{HALF_BASEMENT_FACTOR} against other first floors).\n" if half_basement else "") +
         (f"Priced as a {(first_floor or '').replace('_', ' ')} first floor (x{E.subject_floor_factor(subject)} against a "

@@ -114,7 +114,8 @@ SMALL_FLAT_M2 = 45
 # Bedrooms at the same m2 barely matter, so comparables are not filtered by bedrooms (it would only cost
 # comparables): against a 1-bedroom of the same m2, 2 bedrooms -0.4%, 3 bedrooms +1.7%, 4+ -1.3%, with signs
 # that differ between old and new buildings. Studios ask about 3% less per m2 (old -3.3%, new -3.8%).
-BEDROOM_FACTOR = {"studio": 0.97}
+# Studio 0.97 removed (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit): 11 flats, no gain).
+BEDROOM_FACTOR = {}
 MIN_USD_M2 = 300         # below this a price is a typo (one Vake listing said $2,200 for 99 m2)
 DEDUPE_PRICE_GAP = 0.03  # same flat: same m2, floor, building height, street, price within 3%
 OUTLIER = 0.35           # keep comparables within +-35% of the median
@@ -177,6 +178,7 @@ class Subject:
     duplex: bool = False           # the flat has two or more levels joined inside
     exclusive_floor: bool = False  # it takes up its whole floor, or has its own lift (a true penthouse)
     outdoor_m2: float | None = None  # its own terrace, veranda and balconies, when they are counted in the area
+    basement_m2: float | None = None  # its own basement, cellar or storeroom, when it is counted in the area
     extension: bool = False        # part of its area was added later (an extension built onto a Soviet block)
     first_floor: str | None = None  # on a first floor, its kind (FIRST_FLOOR_KINDS): from the description and photos
     photo_confidence: str | None = None  # the photo check of the renovation: high, medium, low; "none" = not shown
@@ -292,12 +294,14 @@ NO_BALCONY_FACTOR = 0.95
 # of 46 old, -1% of 31 new; the text's -15% in new buildings counts the yard in the area). Old bright first floors
 # (17, too few) are taken as normal.
 FIRST_FLOOR_KINDS = {
-    "italian_yard": {"old": 0.87, "new": 0.87},
+    # Italian yard 0.87 removed: priced as an ordinary first floor (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit): 4 flats 18.6 -> 13.2%).
+    "italian_yard": {"old": 0.93, "new": 0.93},
     # An Italian yard with 2+ low-quality signs (low_quality_signs): -18.8% (31 listings, 95% -26 to -12), where yards
     # with 0-1 signs ask -2.2% (25). Built 13 Dec 2026 (the user, from apt_008); the others keep the yards' average.
     "run_down_yard": {"old": 0.81, "new": 0.81},
     "dark": {"old": 0.91, "new": 0.77},
-    "normal": {"old": 0.98, "new": 0.92},
+    # Normal light (old 0.98, new 0.92) removed: priced as an ordinary first floor (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit)).
+    "normal": {"old": 0.93, "new": 0.93},
     "bright": {"old": 0.98, "new": 0.98},
     "own_garden": {"old": 0.98, "new": 0.98},
     # Low quality from the photos (low_quality_signs): old buildings with 2+ signs -11% against middle floors (93
@@ -395,7 +399,8 @@ def text_first_floor_kind(facts):
 # apt_055 (+5 -> -17%) and apt_003 (-1 -> -16%).
 OLD_ERAS = ("before 2000", "2000-2012")
 ERA_SAME_MIN = None  # off; a number turns on same-era comparables for older buildings
-CLASS_FACTOR = {"economy": 0.93, "business": 1.036, "premium": 1.15}
+# Economy 0.93 removed (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit): 14 flats 10.1 -> 8.5%).
+CLASS_FACTOR = {"business": 1.036, "premium": 1.15}
 # Buildings finished 2013-2019 (era from the photos) came out low against their own asking prices: on 1,962 market
 # listings with a photo era, each priced from its neighbourhood's comparables like a quote (11 Dec 2026, night,
 # scratch era_market_check.py), renovated flats in 2013-2019 buildings came out -3.7% (193 listings) against -0.7%
@@ -418,7 +423,8 @@ def no_balcony_factor(subject):
 # A duplex in a Soviet block (old building of 5+ floors; the user, 13 Dec 2026, from apt_033) asks -8.4% against flats
 # of its size and floor (67 listings, 95% -17 to -1). New buildings' duplexes ask -11% (104), but the two test flats
 # disagree (apt_005 +8 -> -4%, apt_112 -7 -> -17%), so they get no cut for now.
-DUPLEX_FACTOR = 0.92
+# 0.92 removed (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit)).
+DUPLEX_FACTOR = 1.0
 
 
 def duplex_factor(subject):
@@ -426,11 +432,14 @@ def duplex_factor(subject):
             and (subject.total_floors or 0) >= SOVIET_MIN_FLOORS else 1.0)
 
 
-# A big terrace inside the listed m2: up to a fifth of the area costs the same as any other flat's, the m2 above that
+# A big terrace inside the listed m2: up to TERRACE_FREE_SHARE of the area costs the same as any other flat's, the m2 above that
 # count TERRACE_WEIGHT. Measured 13 Dec 2026 on 281 new-building listings whose text states the outdoor m2 (the user,
 # from apt_092: 36 of 97 m2): share 10-30% about 0% (156), over 30% -18% (95; 95% -23 to -13). This curve fits them best.
-TERRACE_FREE_SHARE = 0.20
-TERRACE_WEIGHT = 0.30
+# 16 Dec 2026 (the user): the cut starts at 30% of the area. Re-measured on 95 new-building market ads whose text
+# gives the outdoor m2 inside the total (data/version_test/terrace_basement): share 10-20% -5%, 20-30% -2% (within
+# luck), 30-40% -18%, over 40% -22%; old buildings no drop (19 ads). The m2 above 30% count 0.15 (best fit from 30%).
+TERRACE_FREE_SHARE = 0.30
+TERRACE_WEIGHT = 0.15
 
 
 def terrace_factor(subject):
@@ -439,9 +448,23 @@ def terrace_factor(subject):
     return 1 - (1 - TERRACE_WEIGHT) * max(0.0, subject.outdoor_m2 / subject.area - TERRACE_FREE_SHARE)
 
 
+# A basement, cellar or storeroom counted inside the listed m2 (the user, 16 Dec 2026): its m2 count BASEMENT_WEIGHT
+# of a living m2. Market ads that state it are too few to measure (30; old -1%, new -13% on 9). Chosen on the learning
+# and tuned flats whose text gives living + basement = total (data/version_test/terrace_basement): 0.75 is the weight
+# that improves both lists (learning 8.49 -> 8.33, tuned 7.53 -> 7.48 on 4 flats; 0.50 learning 8.19, tuned 7.58).
+BASEMENT_WEIGHT = 0.75
+
+
+def basement_factor(subject):
+    if not subject.basement_m2 or not 0 < subject.basement_m2 < subject.area:
+        return 1.0
+    return 1 - (1 - BASEMENT_WEIGHT) * subject.basement_m2 / subject.area
+
+
 # A flat in a Soviet block enlarged by an extension: -8.1% (106 listings of 5+ floors, 95% -10.8 to -5.7; 13 Dec 2026,
 # from apt_024, a Khrushchev flat built out to 96 m2).
-EXTENSION_FACTOR = 0.92
+# 0.92 removed (the user, 16 Dec 2026: it made the learning flats less accurate (data/version_test/audit)).
+EXTENSION_FACTOR = 1.0
 
 
 def extension_factor(subject):
@@ -679,7 +702,7 @@ def adjust(listing, subject):
            if subject.building == "new" and (subject.building_era or subject.building_class) else 1.0)
     floor = (subject_floor_factor(subject)
              * (HALF_BASEMENT_FACTOR if subject.half_basement else 1.0) * duplex_factor(subject)
-             * terrace_factor(subject) * extension_factor(subject) * no_balcony_factor(subject) / listing_floor_factor(listing))
+             * terrace_factor(subject) * basement_factor(subject) * extension_factor(subject) * no_balcony_factor(subject) / listing_floor_factor(listing))
     size = (max(subject.area, SMALL_FLAT_M2) / listing["area"]) ** SIZE_EXPONENT.get(subject.building, 0)
     subject_kind = bedroom_category(subject.rooms, subject.bedrooms)
     studio = 1.0  # only when the subject's rooms are known: an unknown subject could be either

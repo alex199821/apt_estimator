@@ -2333,3 +2333,123 @@ ceiling height, windows and fixed details, "high or low class when it was built"
   (learning 8.47 -> 8.30, tuned 7.04 -> 6.95, locked 11.48 -> 11.33). Nothing built; the user decides.
 - KEPT (the user, 16 Dec 2026): the grader mix stays in the program (photos.USE_CHECKLIST = True).
 - The 25 new flats priced (16 Dec 2026, runs 0220 and 0224_holdout): 13 learning 5/7/10, mean 12.46; all learning 99: 35/65/94, 9.00. Locked totals: 12 new 4/5/10, 12.12; all 149: 55/89/123, 11.53. Restore point: tag best-2026-12-16, data copy data/snapshots/2026-12-16_best/ (147 MB, local).
+- RAW GROUP CORRECTIONS (the user's order, 16 Dec 2026; data/version_test/bank_gap/raw_fix.py; table from learning 99 + tuned 112,
+  locked left out). Corrections: new economy x1.039, new 2000-2012 x1.058, new first floor x1.101, pre-1921 x1.072, Old Tbilisi
+  x1.061, new cheapest quarter (under $1,488/m2 before the factor) x1.050 [+ within luck: old renovated x1.036, Isani-Samgori x1.016].
+  Stacked (all 9): learning 9.00 -> 8.89 raw / 9.28 fair, tuned 7.04 -> 7.61 / 7.83: WORSE (overlaps add up). 6 rows stacked:
+  learning 8.74 / 9.00, tuned 7.53 / 7.71. 6 rows, only the biggest per flat: learning 35/65/94 9.00 -> raw 40/69/94 8.45, fair
+  40/68/94 8.60; tuned 50/81/110 7.04 -> raw 49/82/110 6.98, fair 46/81/110 7.15. Not built; locked not checked.
+- LOCKED CHECK of the raw group corrections, biggest one per flat (the user asked, 16 Dec 2026; raw_fix_locked.py; corrections
+  frozen from learning + tuned; totals only): all 149 locked 55/89/123, 11.53 -> 51/88/123, 11.50 (-0.03, 95% -0.56 to +0.51),
+  lean -0.0 -> +2.1. The 57 locked flats it touches: lean -4.8 -> +0.7 (the groups really are priced low), mean miss 9.88 -> 9.79.
+  NO accuracy gain on locked: not built.
+- EACH CORRECTION ON ITS OWN (the user, 16 Dec 2026; data/version_test/audit: rescore.py re-prices saved runs offline, all
+  16,209 ads re-adjusted to the dollar, prices within 0.3% of saved; audit.py, combined.py; learning 99 = runs 2258+0220,
+  tuned 0208 apart). Switched off one at a time, learning mean change: Italian yard -0.22 (4 flats, proven), economy -0.22
+  (14, not proven), poor build -0.11 (2), duplex -0.07 (1), extension -0.07 (1), normal light -0.06 (3), terrace -0.04 (1),
+  studio -0.01 (11): these do not earn their place on learning; every one is WORSE on tuned. Keep (switching off is worse
+  on learning): attic +0.19, pre-1921 cut +0.15, 2013-2019 +0.12, business +0.07, bright +0.04, dark +0.01, Soviet cap
+  +0.01. No learning flat: run-down yard, own garden, low quality, premium. Facts of every touched flat checked (yards,
+  duplex "2 storeys", extension "147 with extension, registry 127", poor build 3/3 votes): all right.
+  Together, the 7 without economy: learning 34/67/93 9.00 -> 37/70/93 8.42 (-0.58, 95% -0.97 to -0.25); tuned 49/81/110
+  7.10 -> 45/81/110 7.45 (+0.35, -0.01 to +0.76). With economy (8): learning 8.49, tuned 7.59. Nothing changed yet.
+- ALL-FLASH-LITE RUN ON LOCKED (the user, 16 Dec 2026; separate copy, every AI step on gemini-3.5-flash-lite, the locked
+  flats' saved AI answers redone; results data/version_test/flash_lite/). Totals only. 146 of 149 priced (2 failed because
+  the Flash Lite agent never called the pricing tool, 1 network error). Same 146 flats: today 53/86/120, 11.68 -> Flash
+  Lite 39/80/119, 13.37 (+1.70, 95% -0.09 to +3.83), lean +0.1 -> +2.5. New buildings 10.32 -> 12.71, old 15.67 -> 15.34.
+  Damage: renovation level changed on 28 (13.35 -> 18.99), street the agent found changed on 17 (9.78 -> 15.17), era
+  changed on 66 (11.56 -> 13.73), class on 35 (14.31 -> 16.41); grader mix (already Flash Lite) fine. Not adopted.
+- GEMINI 4 CARBON ON THE 20 WORST LEARNING FLATS (the user, 16 Dec 2026; data/version_test/carbon). Every AI step on
+  gemini-4-carbon ($4 in / $20 out per 1M; 3.8 Flash $0.75/$3.75), all saved AI answers of the 20 redone, against a rerun of
+  the same 20 with today's models done the same way. Today 0/0/15, 20.82; rerun 0/1/12, 20.62; Carbon 0/1/11, 19.94.
+  Carbon vs rerun -0.68 (95% -2.57 to +1.24): within luck; closer on 8, further on 6. Carbon grades stricter (grade lower
+  on 6, level modern -> standard on 4): helps flats priced too high, hurts those priced too low (lean -1.8 -> -2.8). Not adopted.
+- REMOVED (the user, 16 Dec 2026): the 8 discounts that made the learning flats less accurate. In the code they are set
+  neutral with a note: studio (BEDROOM_FACTOR {}), Italian yard and normal-light first floors (= ordinary first floor 0.93),
+  economy class (gone from CLASS_FACTOR), duplex 1.0, extension 1.0, terrace (TERRACE_WEIGHT 1.0), poor build
+  (tools.POOR_BUILD_CUT False; blind_test.POOR_BUILD False). 117 tests pass (4 tests changed to match). Re-priced saved runs
+  with the new code: learning 34/67/93 9.00 -> 37/70/93 8.49; tuned 49/81/110 7.10 -> 44/81/110 7.59; LOCKED (the user
+  asked; totals) 55/89/124 11.48 -> 59/88/125 11.26 (-0.22, 95% -0.78 to +0.38). With economy kept (7 removed): learning
+  8.42 (proven), tuned 7.45, locked 11.22. Paid full locked run: waiting for the user's yes. Not committed.
+- LOCKED CLOSED (the user, 16 Dec 2026: "dont touch locked out flats any more"): the paid locked run above is cancelled;
+  no locked runs, re-scores, totals or lists until the user reopens them. Everything is scored on learning, tuned apart.
+- TERRACE FROM 30% (the user, 16 Dec 2026): TERRACE_FREE_SHARE 0.30, TERRACE_WEIGHT 0.15. Re-measured on 95 new-building
+  market ads whose text gives the outdoor m2 inside the total (data/version_test/terrace_basement/market_parts.py and
+  curves.py): 10-20% -5%, 20-30% -2% (within luck), 30-40% -18%, over 40% -22%; old buildings no drop (19 ads). Best fit
+  from 30% is weight 0.15 (the old 20%/0.30 fits a little better). Learning unchanged 8.49 (no learning flat is over 30%);
+  tuned 7.59 -> 7.53 (one flat much closer). The old rule (20%, 0.30) would now give learning 8.45 (one flat closer)
+  and tuned 7.55: with the other 7 discounts gone, that flat sits higher and the cut helps it.
+- BASEMENT RULE (the user, 16 Dec 2026): basement m2 inside the listed area count 0.75 (BASEMENT_WEIGHT,
+  estimate.basement_factor). Read by a new Gemini 3.8 Flash reader (description_facts.basement_part, own cache
+  data/basement_parts.json, so the saved outdoor readings stay). Market ads stating it are too few (30). Of 22 learning and
+  tuned texts naming a basement or storeroom, 2 give living + basement = total (new_091 6 of 80, apt_044 29.45 of 93.59),
+  2 very likely (new_136 50 of 115, apt_109 10 of 70); the rest are extra, shared, or give no number. Offline: clear 2 only
+  learning 8.49 -> 8.48, tuned 7.53 -> 7.45; with the likely 2 learning 8.33, tuned 7.48. The reader is not yet run
+  (needs a yes: ~2 cents for the 22 texts). 118 tests pass. Not committed.
+- BASEMENT READER RUN (the user said yes, 16 Dec 2026; 22 learning and tuned texts, ~2 cents): it read new_091 6 m2 and
+  apt_044 29.45 m2 and left the other 20 empty (also new_136 and apt_109, whose text does not say the basement is inside).
+  So the rule as built: learning 8.49 -> 8.48, tuned 7.53 -> 7.45 (data/version_test/terrace_basement/reader_22.json).
+  In a full run the reader also gets the research notes, so it reads each flat once more (a few cents).
+- LOCKED CHECK of the two new rules (the user asked, 16 Dec 2026; totals only, nothing changed because of it): terrace
+  from 30% moves 1 flat closer: 59/88/125 11.26 -> 59/89/126 11.14. The basement reader read the 13 locked texts that
+  name a basement (~1 cent): none counts it inside the listed area, so the basement rule changes no locked flat.
+- WHY ORDINARY FLATS MISS (the user, 16 Dec 2026; learning, tuned apart; data/version_test/ordinary). Ordinary = none of:
+  first floor, attic, half-basement, duplex, extension, whole floor, terrace over 30%, basement in area, under 35 or over
+  150 m2, pre-1921, old house of 1-3 floors. They make ~70% of the misses over 10% (learning 20 of 29, tuned 22 of 30).
+  Step by step on the 75 ordinary learning flats: comparables only 26/51/67 8.71 -> + street 30/52/71 8.12 -> + AI
+  31/55/72 7.66 (AI alone 7.98); tuned 8.48 -> 7.42 -> 7.31. Every step helps; most of the miss is already in the ads'
+  level. The biggest ordinary misses have many ads that agree (spread 10-25%) and the AI agrees with them, so the bank
+  differs for something we don't see. No flat was valued twice, so the bank's own variation can't be measured.
+  Groups (learning / tuned): top floor 14.3 / 5.5, Isani-Samgori 9.4 / 7.5, 15-30 ads 12.4 (10) / 14.3 (3), renovation
+  in progress +30 on 2 learning flats; new buildings lean +4.2 on learning, -0.6 on tuned. Nothing consistent in both lists.
+- DETAILED ADS (the user, 16 Dec 2026: the product will ask owners for detailed listings; data/version_test/detailed).
+  Detail score = text length, facts covered (17 kinds), fields filled, photos. Most detailed third vs least: learning
+  9.80 vs 8.39, tuned 8.21 vs 8.01; within 5% 34% vs 44% (both lists). Ads covering more facts: 7.17 vs 8.56 (95% -3.40
+  to +0.62, luck). With today's program, more detail does not make us more precise: it uses few of those facts.
+- WHICH AD FACTS DOES THE BANK PAY FOR THAT WE IGNORE? (the user, 16 Dec 2026; data/version_test/detailed/facts.py).
+  42 facts read from the ad texts and fields (heating, windows, ceilings, floors, furniture, appliances, papers, view,
+  sun, metro, parking, lift, bathrooms, layout, renovation words, Soviet series...); our signed miss with vs without.
+  Nothing is beyond luck in both lists. On learning only parquet (4 flats, -7.7%; tuned 1 flat). Closest to a signal:
+  "isolated rooms" -3.9 learning (16), -4.1 tuned (15); pooled -3.8 (95% -7.4 to -0.4), but one hit in 42 tries is
+  what luck gives. Furniture, appliances, new-renovation words, metro, lift, 2+ bathrooms: -1 to -2%, all luck.
+  Many facts are too rare in today's ads to judge (designer renovation, ceilings, windows, year built: 0-4 flats).
+  The blind texts carry no owner/agency words. Nothing built.
+- CAN WE TELL OVER- FROM UNDER-PRICING BEFORE THE BANK? (the user, 16 Dec 2026; data/version_test/direction). 19 signals
+  known at pricing time (AI vs ads, street factor, ads used and spread, old/new, grade, graders disagreeing, size, floor,
+  building height, our $/m2, unusual flat, photo confidence, district). None is beyond luck in either list (all |r| <=
+  0.19). A small model trained on one list guesses the direction on the other right 37-45% of the time (a coin: 50%), and
+  correcting by it makes prices worse (tuned 7.45 -> 8.10-9.40; learning 8.48 -> 8.59-9.04). We are balanced overall
+  (too high on 53% of learning, 44% of tuned). Answer: no, not with what we have.
+- COST PER FLAT (16 Dec 2026; Phoenix token counts of the 13 new learning flats run at 02:20, priced at Google's paid
+  rates read from aistudio.google.com/docs/pricing; data/version_test/cost_per_flat.py). A flat priced for the first
+  time, today's program: ~$0.20 now, ~$0.30 from 1 Jan 2027 (3.8 Flash doubles to $1.50/$7.50). ~24 AI calls. Per flat:
+  inspector 3.1 Pro $0.068 (only flats graded modern, ~$0.13 each), grader mix Flash Lite $0.038, era & class $0.030,
+  research agent $0.024, AI appraiser $0.017, renovation level $0.012, the rest ~$0.010; photos ~75% of it. The poor-build
+  photo check ($0.028) is gone with today's removal; the basement reader adds ~$0.001. No Google search in that run
+  ($14 per 1,000 after 5,000 free a month).
+- INSPECTOR (3.1 Pro) NO LONGER CHANGES PRICES (16 Dec 2026). It lowers a "modern" flat to "standard" when most looks call
+  the finish cheap (learning 8 flats, tuned 5). Since the grader mix sets the renovation $ from its own looks, that label
+  no longer moves the price: re-priced offline with the 13 put back to modern, learning 8.48 and tuned 7.45, no flat
+  moved. Only untested path: the AI appraiser is told the level (25% weight). It costs ~$0.068 per flat (a third). Not
+  removed yet: waiting for the user.
+- WHY LANGSMITH SHOWED 1-2 CENTS (16 Dec 2026): a rerun of flats priced before reuses their saved photo and text answers
+  and pays only for the research agent and AI appraiser: $0.045 per flat (run 2258, 86 flats, Phoenix). A flat priced
+  for the first time pays for everything: $0.228 (run 0220, 13 flats). LangSmith traces also left out the calls made in
+  threads (the era votes, fixed 11 Dec). A real owner's flat is always first-time: ~$0.20 today, ~$0.13 without the inspector.
+- FLASH LITE PER STEP (the user said yes, 16 Dec 2026; learning 99, two fresh runs in scratchpad copies: every 3.8 Flash
+  step on Flash Lite, and a 3.8 Flash control; data/version_test/lite_steps/judge.py). Whole runs priced today: control
+  9.13, Flash Lite 10.40, saved 3.8 Flash 8.48 (so two 3.8 Flash runs differ by ~0.65 on their own). Each step's Lite
+  answer put into the control, against a second 3.8 Flash answer: renovation level, era & class, first-floor kind, house
+  class, area parts/basement, layout, street & complex: no difference beyond luck. AI appraiser: +0.20 worse (95% -0.24
+  to +0.65), unclear. THE DAMAGE is the research agent's basic facts on a few flats: neighbourhood (new_044 Didi Digomi
+  -> Avchala, 100 ads -> 1), old/new (new_002), area (new_118 50 -> 20 m2); its comparables cost +0.80,
+  a second 3.8 Flash run's -0.11. So: research agent stays on 3.8 Flash. Cost (Phoenix, partly dropped batches): Lite
+  run ~$0.03 a flat for what the control did for ~$0.095. Research on Flash + the rest on Lite: ~$0.08 a flat now
+  (without the inspector), ~$0.11 from 1 Jan. The correction: those facts come from the description reader (listing_facts), not the research agent.
+- FLASH LITE SWITCH BUILT (the user, 16 Dec 2026): photo checks (renovation level, era & class, first floor, windows) and
+  text readers (layout, area parts, basement) on gemini-3.5-flash-lite (model.LITE_MODEL); research agent, AI appraiser
+  and the description reader (listing_facts: on Lite it misread new_044's neighbourhood and new_118's area) stay on
+  3.8 Flash. 118 tests pass. LOCKED CHECK (the user asked; fresh run of 149 in a scratchpad copy, Lite answers read
+  fresh): within 3/5/7.5/10/12.5/15/20%, >20, mean: before 36/59/77/89/102/113/126, 23, 11.14 -> fresh run
+  39/61/78/92/105/114/126, 23, 10.69. Only the Lite answers put into the saved runs: 37/59/73/92/103/109/126, 23,
+  11.06 (Lite differs on 98 flats). No loss. Committed 16 Dec 2026.
