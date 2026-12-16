@@ -32,7 +32,7 @@ def database():
 def store(database):
     s = Store(database, migrate=False)
     with s.engine.begin() as c:
-        c.execute(text("TRUNCATE quotes, listings, users RESTART IDENTITY CASCADE"))
+        c.execute(text("TRUNCATE quotes, listings, upload_checks, auth_attempts, users RESTART IDENTITY CASCADE"))
     yield s
     s.engine.dispose()
 

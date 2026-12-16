@@ -5,6 +5,7 @@ migrations (backend/migrations/); `alembic upgrade head` brings a database up to
     quotes    every quote request: who, link or upload, status, the result (counts toward the monthly limit)
     listings  one per flat a user analysed: its facts and latest price; its quotes are its history
     upload_checks  every check of an upload before pricing (what it lacks)
+    auth_attempts  failed logins and registrations, for the brute-force limits (kept a day)
 """
 import os
 
@@ -81,6 +82,17 @@ upload_checks = Table(
     Column("created", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 Index("upload_checks_user_created", upload_checks.c.user_id, upload_checks.c.created)
+
+auth_attempts = Table(
+    "auth_attempts", metadata,                             # failed logins and every registration (auth.py limits)
+    Column("id", Integer, primary_key=True),
+    Column("kind", String(16), nullable=False),            # login_failed or register
+    Column("email", String(320)),                          # lower-case, as typed (may not be an account)
+    Column("ip", String(64)),
+    Column("created", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+Index("auth_attempts_email", auth_attempts.c.kind, auth_attempts.c.email, auth_attempts.c.created)
+Index("auth_attempts_ip", auth_attempts.c.kind, auth_attempts.c.ip, auth_attempts.c.created)
 
 Index("quotes_listing", quotes.c.listing)
 Index("quotes_user_created", quotes.c.user_id, quotes.c.created)

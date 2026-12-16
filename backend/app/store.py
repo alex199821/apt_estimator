@@ -5,7 +5,7 @@ and how it ended, so we can see later whether people send the same links (the us
 if users are sending same links at all"), before any caching is built. A priced quote also files the flat under its
 user (listings: one row per flat and user, its latest price on top, its quotes its history).
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.db import listings, quotes, upload_checks, users
+from app.db import auth_attempts, listings, quotes, upload_checks, users
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -197,6 +197,27 @@ class Store:
         with self.engine.begin() as c:
             return c.execute(delete(listings).where(listings.c.id == listing_id,
                                                     listings.c.user_id == user_id)).rowcount > 0
+
+    # brute-force limits (auth.py)
+
+    def attempts(self, kind, minutes, email=None, ip=None):
+        """How many attempts of this kind came in the last minutes, for this email or this ip; and when the oldest
+        of them was (so the caller can say how long to wait)."""
+        since = now() - timedelta(minutes=minutes)
+        where = [auth_attempts.c.kind == kind, auth_attempts.c.created >= since,
+                 auth_attempts.c.email == email if email is not None else auth_attempts.c.ip == ip]
+        with self.engine.connect() as c:
+            n, oldest = c.execute(select(func.count(), func.min(auth_attempts.c.created)).where(*where)).one()
+        return n, oldest
+
+    def add_attempt(self, kind, email=None, ip=None):
+        with self.engine.begin() as c:
+            c.execute(insert(auth_attempts).values(kind=kind, email=email, ip=ip, created=now()))
+            c.execute(delete(auth_attempts).where(auth_attempts.c.created < now() - timedelta(days=1)))
+
+    def clear_attempts(self, kind, email):
+        with self.engine.begin() as c:
+            c.execute(delete(auth_attempts).where(auth_attempts.c.kind == kind, auth_attempts.c.email == email))
 
     # users
 
