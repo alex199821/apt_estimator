@@ -1,0 +1,18 @@
+# Only code goes into the image: no data, keys, logins or local environments
+**/.env
+**/.env.*
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.DS_Store
+.git
+.claude
+engine/data
+engine/reports
+engine/reviews
+engine/tests
+engine/scripts/bank_figures.py
+backend/data
+backend/tests
+frontend

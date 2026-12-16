@@ -1,0 +1,15 @@
+# make up   (or: docker compose up -d --build)  ->  http://localhost:8000/docs
+services:
+  api:
+    build: .
+    image: apt-estimator-api
+    ports:
+      - "8000:8000"
+    env_file: engine/.env                       # AI_MODEL, Google project and location
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ./engine/data:/app/engine/data          # market copy, saved readings, photos (the engine writes here)
+      - ./backend/data:/app/backend/data        # request log and uploaded photos
+      - ${GCLOUD_ADC:-~/.config/gcloud-sasha/application_default_credentials.json}:/secrets/adc.json:ro
+    restart: unless-stopped

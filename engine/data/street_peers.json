@@ -6796,5 +6796,52 @@
   "peers": [],
   "model": "gemini-3.8-flash",
   "date": "2026-12-16"
+ },
+ "27:3188": {
+  "street": "აღმაშენებლის გამზ.",
+  "street_class": "grand historic boulevard with 19th-century European architecture, high prestige, and active commercial and pedestrian life",
+  "known": true,
+  "peers": [
+   {
+    "street_id": 3049,
+    "name": "მარჯანიშვილი კ. ქ.",
+    "listings": 23,
+    "why": "Crosses Agmashenebeli at Marjanishvili Square; shares the same central prestige, monumental architecture, and commercial prominence."
+   },
+   {
+    "street_id": 1735,
+    "name": "წინამძღვრიშვილი მ. ქ.",
+    "listings": 89,
+    "why": "Runs directly parallel one block away; the primary alternative historic thoroughfare with 19th-century residential buildings."
+   },
+   {
+    "street_id": 596,
+    "name": "ზაარბრუკენის მოედანი",
+    "listings": 12,
+    "why": "Anchor square at the southern tip of Agmashenebeli; identical restored historic character and prestige."
+   },
+   {
+    "street_id": 644,
+    "name": "თამარ მეფის გამზ.",
+    "listings": 8,
+    "why": "Major wide avenue crossing Agmashenebeli, with similar large-scale classic architectural fabric."
+   },
+   {
+    "street_id": 1414,
+    "name": "უზნაძე დ. ქ.",
+    "listings": 55,
+    "why": "Runs parallel along the river; a prime historic street in the same neighborhood attracting similar buyers."
+   }
+  ],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-16"
+ },
+ "59:4565": {
+  "street": "ოცხელის ქ.",
+  "street_class": "unknown",
+  "known": false,
+  "peers": [],
+  "model": "gemini-3.8-flash",
+  "date": "2026-12-16"
  }
 }
