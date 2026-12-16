@@ -69,6 +69,36 @@ def category_model():
 # Ask myhome only for the flat's building type (old or new): otherwise the two share each condition's 2 pages
 # (16 Dec 2026, new_132 in Mukhiani: 128 of 201 ads fetched were new buildings, 6 renovated old flats kept)
 SEARCH_BY_BUILDING = True
+# The user's rule (17 Dec 2026): "stalin era buildings should be priced between old built soviet and new built
+# buildings - the should be in between - no matter what i know that is right". A flat the AI judges to be in a
+# Stalin-era block (house_types.of_subject, passed in as house_type) is priced as an old building and as a new one,
+# each from its own ads, and placed this share of the way (in logs) from the first to the second: 0.5 = halfway.
+# Decided by the user, not by a test: on the bank-valued Stalin flats it was not measured before it went in.
+STALIN_BETWEEN = 0.5
+
+
+def search_for(urban_id, area, status):
+    """The neighbourhood's ads of one building status around the flat's size (and the smaller ones for a big flat)."""
+    listings, source = search_ads(urban_id, area * (1 - E.AREA_RANGE), area * (1 + E.AREA_RANGE), status)
+    low = E.area_window(area)[0]
+    if low < area * (1 - E.AREA_RANGE):
+        seen = {x["id"] for x in listings}
+        listings += [x for x in search_ads(urban_id, low, area * (1 - E.AREA_RANGE), status)[0] if x["id"] not in seen]
+    label_first_floors(listings)
+    return listings, source
+
+
+def stalin_between(subject, old_result):
+    """{"factor", "old_bank", "new_bank", ...}: how far the old-building quote moves toward the same flat priced as a
+    new building; None when the new buildings give no price."""
+    listings, _ = search_for(subject.urban_id, subject.area, 2)
+    new = estimate(listings, replace(subject, building="new", house_class=None))
+    if not new.get("ok"):
+        return None
+    k = (new["bank_appraisal"] / old_result["bank_appraisal"]) ** STALIN_BETWEEN
+    return {"factor": round(k, 4), "share": STALIN_BETWEEN, "old_bank": old_result["bank_appraisal"],
+            "new_bank": new["bank_appraisal"], "new_level_usd_m2": new["asking_level_usd_m2"],
+            "new_comparables": new["comparables_used"]}
 
 # Nudge the level toward the ads around the flat (nearby.py; the user, 16 Dec 2026: "Build it")
 NEARBY = True
@@ -285,7 +315,7 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
                    renovation_looks: list[int] | None = None, build_year: int | None = None,
                    legal_status: str | None = None, balcony: bool | None = None, house_number: str | None = None,
                    building_era: str | None = None, building_class: str | None = None,
-                   house_class: str | None = None,
+                   house_class: str | None = None, house_type: str | None = None,
                    poor_build: bool = False, appraiser_brief: str | None = None, appraiser_photos: list[str] | None = None,
                    exclude_listing_ids: list[int] | None = None) -> tuple[str, dict]:
     """Estimate a Tbilisi apartment's price from live myhome.ge listings nearby.
@@ -405,6 +435,12 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
         return f"Could not read myhome.ge: {e}", {}
     result = estimate(listings, subject)
     result["ads_source"] = ads_source
+    between = None
+    if STALIN_BETWEEN and house_type == "stalin" and subject.building == "old" and result.get("ok"):
+        try:  # measured on the old-building quote as it stands here, applied after the nudge
+            between = stalin_between(subject, result)
+        except Exception as e:
+            between = {"factor": 1.0, "why": f"{type(e).__name__}: {e}"}
     # Measured before the appraiser's blend, applied after it
     poor_factor = (poor_build_factor(listings, subject, result)
                    if POOR_BUILD_CUT and poor_build and building == "new" and not made_new and result["ok"] else None)
@@ -426,6 +462,10 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
         result["nearby"] = near
         if near["factor"] != 1.0:
             rescale(result, near["factor"])
+    if between:  # the user's rule: a Stalin-era flat halfway between old and new buildings
+        result["stalin_between"] = between
+        if between["factor"] != 1.0:
+            rescale(result, between["factor"])
     if APPRAISER and appraiser_brief:
         if appraiser.STREET_CLASS and subject.urban_id and subject.street_id:
             try:  # the flat's same-class streets nearby, judged once per street (street_peers) and cached

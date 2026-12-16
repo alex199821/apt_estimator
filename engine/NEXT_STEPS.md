@@ -2572,3 +2572,25 @@ noise; the same-series filter again gave no gain.
   learning, left out on the user's word); a no-lift cut for high floors (no learning flat to test it on).
 - CLEAN-UP: the one-off experiment scripts and the local test folders were removed; every experiment's result is in
   these notes (the local full notes also keep an index of the 70 test folders).
+
+### Agentic appraiser, step 1: same kind of building (17 Dec 2026, branch agentic-appraiser). REMOVED
+The user's idea after the Kostava 63 upload (a Stalin-era block priced against every old Saburtalo block): make the
+appraiser judge like a person. Step 1: the AI (Flash Lite) sorted every old-building ad, and the flat, into pre-1921,
+Stalin-era, Khrushchev, Czech, other Soviet or unclear, from every clue (words, ceilings, walls, storeys, street),
+with a reason; an old flat was priced from its own kind when 8+ sure ads were found. 15,358 ads read, under $2.
+Learning and tuned (locked not run), 16 Dec copy, AI figure blended as in the combined check; new buildings unchanged.
+- learning 8.47% / 41 within 5% -> 8.54% / 40; tuned 7.02% / 53 -> 7.20% / 48. Old flats only: learning 10.55% / 9
+  of 34 -> 10.75% / 8; tuned 7.04% / 13 of 24 -> 7.90% / 8.
+- Stalin flats only, other kinds as before: a tie (learning one flat better, tuned one worse).
+- The sorting itself read well (reasons such as "3.3 m ceilings, brick, 6 storeys on Chavchavadze"); the banks'
+  values did not follow it. Old buildings remain the weak spot: about a quarter of the learning old flats within 5%.
+Removed on the user's word ("remove step 1 and get back to the level we had"). Do not propose again.
+
+### Stalin-era flats halfway between old and new buildings (17 Dec 2026, branch agentic-appraiser). IN, by the user's decision
+The user: "stalin era buildings should be priced between old built soviet and new built buildings - the should be in
+between - no matter what i know that is right". A flat the AI judges (house_types.of_subject, medium or high sure) to
+be in a Stalin-era block is priced from old-building ads and, separately, from new-building ads, and placed halfway
+(in logs) between the two bank figures (tools.STALIN_BETWEEN = 0.5), after the nudge and before the AI appraiser.
+Put in by the user's decision, not by a test. Measured afterwards (free, saved AI figures, 16 Dec copy): learning
+8.47% / 41 within 5% -> 8.39% / 42 (one flat changes); tuned 7.02% / 53 -> 7.07% / 52 (four change: two closer, two
+further). Not in the Docker API until it is rebuilt from this branch.

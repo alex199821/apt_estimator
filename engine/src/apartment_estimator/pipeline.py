@@ -24,7 +24,7 @@ from apartment_estimator.estimate import (first_floor_kind)
 from apartment_estimator.model import LITE_MODEL, get_model
 from apartment_estimator import photos
 from apartment_estimator.photos import assess_condition
-from apartment_estimator import myhome, research, reposts
+from apartment_estimator import house_types, myhome, research, reposts, tools
 from apartment_estimator import estimate as E
 from apartment_estimator.tools import estimate_price
 
@@ -204,6 +204,16 @@ def category_of(blind, seen, captured):
 # of up to estimate.HOUSE_CLASS_MAX_FLOORS floors, decided once and reused: {blind key: {"pre_1921", "build_class",
 # "looks", "evidence"}}. The 12 pre-1921 flats graded in the test (data/version_test/pre1921/ours2.json) seed it.
 SUBJECT_HOUSE_CLASS = DATA / "photo_house_class_subjects.json"
+
+
+def house_type_of(blind, captured):
+    """An old building's kind as the AI judges it from the flat's facts and description (house_types.py), for the
+    user's Stalin rule (tools.STALIN_BETWEEN); None when it is not sure enough, or not an old building."""
+    if not tools.STALIN_BETWEEN or blind["apartment"]["building"] != "old":
+        return None
+    found = house_types.of_subject(blind["key"], facts_text(blind))
+    captured["house_type"] = found
+    return found["house_type"] if found and found["sure"] in ("high", "medium") and found["house_type"] != "unclear" else None
 
 
 def house_class_of(blind, captured):
@@ -500,6 +510,7 @@ def run_one(blind, answer, model):
     if category and E.grade_level(category.get("looks")):  # the grades decide the label (the user, 16 Dec 2026)
         photo_level = E.grade_level(category["looks"])
     house = house_class_of(blind, captured)
+    house_type = house_type_of(blind, captured)
     renovation_place = None if category else place_of(blind, seen, captured)
     first_floor = first_floor_of(blind, answer, lite)
 
@@ -573,6 +584,7 @@ def run_one(blind, answer, model):
                     renovation_place=renovation_place,
                     renovation_looks=category["looks"] if category else None,
                     house_class=house["build_class"] if house else None,
+                    house_type=house_type,
                     build_year=build_year, legal_status=legal_status if legal_status in ("residential", "commercial") else None,
                     balcony=balcony, house_number=house_number)
         same = [int(i) for i in same_flat_listing_ids or [] if str(i).isdigit()]
@@ -620,6 +632,7 @@ def run_one(blind, answer, model):
         "photo_reason": seen.reason if seen else captured.get("photo_error"),
         "photo_cached": captured.get("photo_cached"), "finish": captured.get("finish"), "place": captured.get("place"),
         "category": captured.get("category"),
+        "house_type": captured.get("house_type"), "stalin_between": r.get("stalin_between"),
         "house_class": captured.get("house_class"), "house_class_factor": (r.get("house_class") or {}).get("factor"),
         "building_era": (captured.get("era") or {}).get("era"), "building_class": (captured.get("era") or {}).get("building_class"),
         "era_evidence": (captured.get("era") or {}).get("evidence") or captured.get("era_error"),

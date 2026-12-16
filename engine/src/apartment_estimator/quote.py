@@ -20,7 +20,7 @@ load_dotenv()
 # What a quote returns (the pipeline's own fields; no bank figure, no grade)
 FIELDS = ("key", "listing_id", "url", "neighbourhood", "area_m2", "building", "estimate", "range", "confidence",
           "confidence_problems", "comparables", "comparable_list", "photo_level", "category", "house_class",
-          "building_era", "building_class", "appraiser", "street_level", "complex", "found", "questions",
+          "building_era", "building_class", "house_type", "stalin_between", "appraiser", "street_level", "complex", "found", "questions",
           "corrections", "inputs", "seconds", "failed")
 
 
