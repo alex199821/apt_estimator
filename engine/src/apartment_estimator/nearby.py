@@ -9,12 +9,12 @@ How: the flat's own street, then streets within 0.5, 1, 1.5, 2 km (street_geo, p
 ads of the same building type in a building of similar height (FLOOR_BANDS). The first ring with at least MIN_ADS
 usable ads (after the estimate's own filters and outlier trimming) from at least MIN_BUILDINGS buildings gives the
 nearby middle; the level is then multiplied by (nearby middle / neighbourhood middle) ** WEIGHT, the street factor
-kept. No such ring by 2 km, no street, or no fresh local copy: no nudge.
+kept. No such ring by 2 km, no street, or no local copy: no nudge.
 
 myhome cannot search by street, so the ads come from a local copy of the whole market (scripts/crawl_market.py,
-data/market_full.json.gz). A copy older than MAX_AGE_DAYS is not used: a stale copy must not price quietly.
+data/market_full.json.gz), used whatever its age (the 3-day limit removed: the user, 17 Dec 2026, "lets remove that
+stupid safety rule"; the copy is refreshed by hand for now).
 """
-from datetime import date
 from functools import lru_cache
 import gzip
 import json
@@ -28,7 +28,6 @@ WEIGHT = 0.25
 MIN_ADS = 50
 MIN_BUILDINGS = 5
 RINGS_KM = (0, 0.5, 1.0, 1.5, 2.0)
-MAX_AGE_DAYS = 3
 FLOOR_BANDS = {"old": ((1, 3), (4, 6), (7, 10), (11, 99)), "new": ((1, 5), (6, 12), (13, 99))}
 STATUS = {"old": 1, "new": 2}
 
@@ -64,20 +63,18 @@ def _copy(path, mtime):
     return data.get("crawled"), by_street
 
 
-def local_copy(path=None, today=None):
-    """(crawled date, {"urban:street_id": [rows]}), or (crawled date, None) when the copy is too old or missing."""
+def local_copy(path=None):
+    """(crawled date, {"urban:street_id": [rows]}), or (None, None) when there is no copy."""
     path = Path(path or COPY)
     if not path.exists():
         return None, None
-    crawled, by_street = _copy(str(path), path.stat().st_mtime)
-    age = ((today or date.today()) - date.fromisoformat(crawled)).days if crawled else None
-    return crawled, by_street if age is not None and age <= MAX_AGE_DAYS else None
+    return _copy(str(path), path.stat().st_mtime)
 
 
 def search(urban_id, area_from, area_to, status_id=None, conditions=None, copy=None):
     """The neighbourhood's ads from the local copy, shaped like myhome.Client.search: every ad, no 48-ad cap per
-    condition (the user, 16 Dec 2026: "yes", the main search on the local copy too). None when the copy is missing
-    or too old: the caller then searches myhome live."""
+    condition (the user, 16 Dec 2026: "yes", the main search on the local copy too). None when there is no copy:
+    the caller then searches myhome live."""
     crawled, by_street = copy if copy is not None else local_copy()
     if by_street is None:
         return None

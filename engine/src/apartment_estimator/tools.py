@@ -103,8 +103,8 @@ def stalin_between(subject, old_result):
 # Nudge the level toward the ads around the flat (nearby.py; the user, 16 Dec 2026: "Build it")
 NEARBY = True
 
-# The main search on the local copy of the market too (nearby.search); live myhome when the copy is missing or older
-# than nearby.MAX_AGE_DAYS (the user, 16 Dec 2026: "yes")
+# The main search on the local copy of the market too (nearby.search), whatever its age; live myhome only when there is
+# no copy (the user, 16 Dec 2026: "yes"; the 3-day limit removed 17 Dec 2026)
 LOCAL_SEARCH = True
 
 

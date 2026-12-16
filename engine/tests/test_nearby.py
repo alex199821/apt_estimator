@@ -1,5 +1,4 @@
 """The nearby nudge (nearby.py) and the street map (street_geo.py)."""
-from datetime import date
 from types import SimpleNamespace
 
 from apartment_estimator import nearby, street_geo
@@ -48,12 +47,12 @@ def test_other_heights_and_types_are_left_out():
     assert got["factor"] == 1.0
 
 
-def test_a_stale_copy_is_not_used(tmp_path):
+def test_an_old_copy_is_still_used(tmp_path):
     import gzip, json
     p = tmp_path / "m.json.gz"
-    p.write_bytes(gzip.compress(json.dumps({"crawled": "2026-12-01", "listings": []}).encode()))
-    assert nearby.local_copy(p, today=date(2026, 12, 16))[1] is None
-    assert nearby.local_copy(p, today=date(2026, 12, 3))[1] == {}
+    p.write_bytes(gzip.compress(json.dumps({"crawled": "2026-01-01", "listings": []}).encode()))
+    assert nearby.local_copy(p) == ("2026-01-01", {})
+    assert nearby.local_copy(tmp_path / "missing.json.gz") == (None, None)
 
 
 OTHERS = ("აბაშიძის", "ბერიძის", "გოგიტიძის", "დოლიძის", "ელიავას", "ვაჩნაძის")  # place the neighbourhood's middle
@@ -77,7 +76,7 @@ def test_main_search_takes_every_ad_of_the_neighbourhood_and_type():
                            "48:1": [dict(row(300, 1), urban_id=48)]})
     got = nearby.search(47, 50, 70, status_id=1, copy=copy)
     assert len(got) == 100 and got[0]["price"]["2"]["price_square"] == 1000
-    assert nearby.search(47, 50, 70, copy=("2026-12-01", None)) is None  # too old: the caller goes live
+    assert nearby.search(47, 50, 70, copy=(None, None)) is None  # no copy: the caller goes live
 
 
 def test_quote_falls_back_to_live_myhome_when_the_copy_is_old(monkeypatch):
