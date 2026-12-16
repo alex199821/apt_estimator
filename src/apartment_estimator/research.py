@@ -185,19 +185,12 @@ def other_listings(district, area, floor, urban_id=None, street_id=None, rooms=N
     return {"same_street": same, "elsewhere": elsewhere}
 
 
-def _stem_match(a, b):
-    return a == b or (min(len(a), len(b)) >= 5 and (a.startswith(b) or b.startswith(a)))
-
-
 def street_ids(street, district=None):
     """(urban_id, street_id) of every street in the crawl whose name matches, in the district when given."""
-    keys = streets.street_keys(street)
+    # By surname, numbers and kind (streets._fits), never any one word: on 16 Dec 2026 a name pulled in other
+    # streets for 38% of the table's street names ("Zurab and Teimuraz Zaldastanishvili" -> King Teimuraz St)
     districts = streets.table().get("districts", {})
-    out = set()
-    for key, places in streets._by_key().items():
-        if any(_stem_match(key, k) for k in keys):
-            out |= {p for p in places if not district or districts.get(str(p[0])) == district}
-    return out
+    return {(f[0], f[3]) for f in streets._top_fits(street) if not district or districts.get(str(f[0])) == district}
 
 
 def street_buildings(street, district=None, limit=12):
@@ -230,15 +223,15 @@ def korter(query, limit=8):
     """korter.ge complexes whose name matches the query, or whose address has its street and house number."""
     q = (query or "").strip()
     num = re.search(r"\b(\d+[a-zა-ჰ]?)\b", q)
-    keys = streets.street_keys(re.sub(r"\d+", " ", q))
+    mine = streets._parts(re.sub(r"\d+", " ", q))[0]
     qn = re.sub(r"[^0-9a-zა-ჰ]", "", q.lower())
     hits = []
     for c in korter_table():
         name = re.sub(r"[^0-9a-zა-ჰ]", "", (c.get("name") or "").lower())
         by_name = len(qn) >= 4 and name and (qn in name or name in qn or SequenceMatcher(None, qn, name).ratio() >= 0.85)
         address = c.get("address") or ""
-        ck = streets.street_keys(re.sub(r"\d+", " ", address))
-        on_street = bool(keys) and any(_stem_match(a, b) for a in keys for b in ck)
+        theirs = streets._parts(re.sub(r"\d+", " ", address))[0]  # the same surname, not any shared word
+        on_street = bool(mine) and bool(theirs) and streets._same_surname(mine[0], theirs[0])
         same_number = bool(num) and re.search(rf"\b{re.escape(num.group(1))}\b", address) is not None
         if by_name or on_street:  # the street's other complexes too: they place and date the neighbours
             hits.append((0 if by_name or same_number else 1, c))

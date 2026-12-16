@@ -28,3 +28,13 @@ def test_small_area_differences_and_impossible_floors_are_ignored():
 def test_the_description_fills_what_the_listing_leaves_out():
     fixed, changes = reconcile({**LISTED, "building": None, "rooms": None}, {"building": "old", "rooms": 4})
     assert fixed["building"] == "old" and fixed["rooms"] == 4 and len(changes) == 2
+
+
+def test_a_high_first_floor_keeps_the_listings_floor():
+    # new_118 (16 Dec 2026): listed 2/5, "a high first floor ... below it are commercial spaces, a hotel"
+    listed = {**LISTED, "floor": 2, "total_floors": 5}
+    text = "ბინა გამოდგება როგორც საცხოვრებლად, არის მაღალი 1 სართული, ბინის დაბლა სართულზე არის კომერციული ფართები"
+    assert reconcile(listed, {"floor": 1}, text) == (listed, [])
+    assert reconcile(listed, {"floor": 1}, "as it is a high first floor")[0]["floor"] == 2
+    fixed, _ = reconcile(listed, {"floor": 1}, "ბინა პირველ სართულზეა")  # an ordinary first floor still counts
+    assert fixed["floor"] == 1

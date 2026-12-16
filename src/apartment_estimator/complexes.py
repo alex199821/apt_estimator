@@ -9,9 +9,9 @@ A complex's level is the median of its listings' asking $/m2 against their neigh
 (see streets.py). With few listings it is uncertain (3 listings: typical miss 5%, 1 in 4 off by 10%+; 20
 listings: 3%), so it is blended with its own street, which counts as COMPLEX_STREET_WEIGHT listings; listings
 that disagree (median gap above COMPLEX_AGREE) count half. Nearby streets do not help: prices change street by
-street (scripts/osm_nearby_test.py). The factor, level ** COMPLEX_WEIGHT, replaces the street factor, and only
+street (an OSM test, results in NEXT_STEPS.md). The factor, level ** COMPLEX_WEIGHT, replaces the street factor, and only
 for complexes COMPLEX_PREMIUM or more above their neighbourhood: for ordinary and cheap complexes it did not
-beat the street factor (scripts/premium_complex_test.py).
+beat the street factor (a premium-complex test, results in NEXT_STEPS.md).
 
 The directory comes from the full crawl, with complex names read by Gemini (scripts/building_names.py --crawl),
 built by scripts/complex_directory.py into data/complexes.json. The subject's own listings and reposts of it
@@ -79,6 +79,21 @@ def find(name):
     return next((t["spellings"][q] for q in t["spellings"] if same_name(q, p)), None)
 
 
+def find_on_street(name, urban_id, street_id):
+    """The directory key of a complex the directory lists under another name: the one complex of the same developer
+    (the name's first word, as "archi" in "Archi Central Park") with listings on the flat's own street. None when
+    there is none or more than one (two Axis complexes on Tsintsadze St). 16 Dec 2026: new_003's "Archi Central Park"
+    at Tamarashvili St 13 is listed as "Archi Tamarashvili"."""
+    words = re.findall(r"\w+", (name or "").lower().translate(LATIN))
+    brand = norm(words[0]) if words else ""
+    if len(brand) < 3 or not (urban_id and street_id):
+        return None
+    keys = [k for k, c in table()["complexes"].items()
+            if norm((c["name"] or "").lower().translate(LATIN)).startswith(brand)
+            and any(r[1] == urban_id and r[2] == street_id for r in c["listings"])]
+    return keys[0] if len(keys) == 1 else None
+
+
 def _own(row, subject):
     """The subject's own listing, or a repost of it: the same size, and the same price or text."""
     from apartment_estimator.estimate import _plain  # the estimator imports this module
@@ -113,7 +128,8 @@ def complex_level(subject, street=None):
     when it names none or the directory lacks it. street: streets.street_level() for the subject's street.
     "applied" is False when the complex has too few listings or asks like its neighbourhood: the street factor
     then stays."""
-    key = find(getattr(subject, "complex_name", None))
+    name = getattr(subject, "complex_name", None)
+    key = find(name) or find_on_street(name, getattr(subject, "urban_id", None), getattr(subject, "street_id", None))
     if not key:
         return None
     c = table()["complexes"][key]

@@ -9,7 +9,7 @@ from langchain.tools import tool
 
 from apartment_estimator import myhome
 from apartment_estimator.model import LITE_MODEL, get_model
-from apartment_estimator import appraiser, complexes, photos, street_peers, streets
+from apartment_estimator import appraiser, complexes, nearby, photos, street_peers, streets
 from apartment_estimator.photos import assess_condition
 from apartment_estimator import estimate as E
 from apartment_estimator.estimate import (kind_factor, text_first_floor_kind, ATTIC_FACTOR, BANK_BAND, HALF_BASEMENT_FACTOR, OLD_ERAS, RENOVATION_USD_M2, Subject,
@@ -64,6 +64,30 @@ def place_model():
 @lru_cache
 def category_model():
     return get_model(timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING)
+
+
+# Ask myhome only for the flat's building type (old or new): otherwise the two share each condition's 2 pages
+# (16 Dec 2026, new_132 in Mukhiani: 128 of 201 ads fetched were new buildings, 6 renovated old flats kept)
+SEARCH_BY_BUILDING = True
+
+# Nudge the level toward the ads around the flat (nearby.py; the user, 16 Dec 2026: "Build it")
+NEARBY = True
+
+# The main search on the local copy of the market too (nearby.search); live myhome when the copy is missing or older
+# than nearby.MAX_AGE_DAYS (the user, 16 Dec 2026: "yes")
+LOCAL_SEARCH = True
+
+
+def search_ads(urban_id, area_from, area_to, status_id=None):
+    """(ads, "local copy of <date>" or "live myhome")."""
+    if LOCAL_SEARCH:
+        got = nearby.search(urban_id, area_from, area_to, status_id, conditions=set(myhome.CONDITIONS))
+        if got is not None:
+            return got, f"local copy of {nearby.local_copy()[0]}"
+    return client().search(urban_id, area_from, area_to, status_id=status_id), "live myhome"
+
+# Price a flat where myhome files its street, not where its ad says (streets.street_home; the user, 16 Dec 2026)
+STREET_HOME = True
 
 
 # The AI appraiser (appraiser.py): picks the comparables most like the flat and adjusts them; its figure is blended
@@ -135,11 +159,13 @@ def era_cache():
 CHECK_COMPARABLE_PHOTOS = False
 
 
-def photo_line(listing):
-    """The renovation level from the listing's photos, as a line for the AI to read."""
+def photo_line(listing, text=None):
+    """The renovation level from the listing's photos, as a line for the AI to read. text: the ad's description, for
+    photos.render_note."""
     urls = [i.get("large") for i in listing.get("images") or [] if isinstance(i, dict) and i.get("large")]
+    note = photos.render_note(text)
     try:
-        seen = assess_condition(urls, vision_model())
+        seen = assess_condition(urls, vision_model(), note=note)
     except Exception as e:
         return f"renovation level from the photos: could not be read ({type(e).__name__})"
     if not seen:
@@ -154,10 +180,11 @@ def photo_line(listing):
             level, reason = "standard", photos.LOW_COST_REASON
     if E.USE_CATEGORIES:  # the user's categories (photos.subject_category); without an answer, the old way below
         try:
-            found = photos.subject_category(urls, level, category_model())
+            found = photos.subject_category(urls, level, category_model(), note=note)
         except Exception:
             found = None
         if found:
+            level = E.grade_level(found["looks"]) or level  # the grades decide the label (the user, 16 Dec 2026)
             return (f"renovation level from the photos: {level} ({seen.confidence} confidence)\n"
                     f"renovation category from the photos: {photos.category_line(found)}\n"
                     f"renovation_looks: {found['looks']}")
@@ -202,7 +229,7 @@ def read_listing(link: str) -> str:
               "rooms": s.get("room_type_id"), "bedrooms": s.get("bedroom_type_id")}
     text = re.sub(r"<[^>]+>", " ", s.get("comment") or "")
     try:
-        fixed, corrections = listing_facts.reconcile(listed, listing_facts.read([(s.get("id"), text)])[s.get("id")])
+        fixed, corrections = listing_facts.reconcile(listed, listing_facts.read([(s.get("id"), text)])[s.get("id")], text)
     except Exception as e:
         fixed, corrections = listed, []
     urban = (fixed["neighbourhood"] or "").lower()
@@ -214,7 +241,7 @@ def read_listing(link: str) -> str:
         f"floor: {fixed['floor']}/{fixed['total_floors']}",
         f"building: {building}",
         f"condition (from the site, often wrong): {CONDITION_NAMES.get(s.get('condition_id'), 'not given')}",
-        photo_line(s),
+        photo_line(s, text),
         *([house_class_of(s, myhome.URBAN_IDS.get(urban, s.get("urban_id")), text)]
           if fixed["building"] == "old" and (fixed["total_floors"] or 99) <= E.HOUSE_CLASS_MAX_FLOORS else []),
         f"neighbourhood: {fixed['neighbourhood']} (urban_id {myhome.URBAN_IDS.get(urban, s.get('urban_id'))}), "
@@ -325,6 +352,11 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     listed_urban = urban_id
     if moved:  # the description's street, in the neighbourhood myhome files it under
         urban_id, street_id = moved
+    # The street decides the neighbourhood (the user, 16 Dec 2026; streets.street_home): priced where myhome files
+    # the flat's street when the listed neighbourhood holds none of its ads (apt_176, apt_162)
+    home = None if moved or not STREET_HOME else streets.street_home(urban_id, street)
+    if home:
+        urban_id, street_id = home[0], home[1]
     # A complex in the directory is a new building (it holds only complexes named in new-building listings):
     # apt_083 was listed as an old building, its description names the Archi Alley complex
     made_new = building == "old" and bool(complex_name) and complexes.find(complex_name) is not None
@@ -355,7 +387,13 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
         subject.own_listings += [x for x in pool.map(own, subject.exclude_ids) if x]
     try:
         # Each listing comes labelled with its condition by the search itself (one search per condition)
-        listings = client().search(urban_id, area * (1 - E.AREA_RANGE), area * (1 + E.AREA_RANGE))
+        status = {"old": 1, "new": 2}.get(subject.building) if SEARCH_BY_BUILDING else None
+        listings, ads_source = search_ads(urban_id, area * (1 - E.AREA_RANGE), area * (1 + E.AREA_RANGE), status)
+        low = E.area_window(area)[0]
+        if low < area * (1 - E.AREA_RANGE):  # a big flat: the smaller ads too, in their own search (the page cap)
+            seen = {x["id"] for x in listings}
+            listings += [x for x in search_ads(urban_id, low, area * (1 - E.AREA_RANGE), status)[0]
+                         if x["id"] not in seen]
         label_first_floors(listings)
         if E.ERA_SAME_MIN and subject.building == "new" and subject.building_era in OLD_ERAS:  # comparables' eras
             photos.label_comparable_eras([x for x in listings if not why_not_comparable(x, subject)],
@@ -366,16 +404,28 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     except Exception as e:
         return f"Could not read myhome.ge: {e}", {}
     result = estimate(listings, subject)
+    result["ads_source"] = ads_source
     # Measured before the appraiser's blend, applied after it
     poor_factor = (poor_build_factor(listings, subject, result)
                    if POOR_BUILD_CUT and poor_build and building == "new" and not made_new and result["ok"] else None)
     if made_new:
         result["building_from_complex"] = complex_name
+    if home:
+        result["street_home"] = {"street": home[2], "urban_id": urban_id, "street_id": street_id,
+                                 "listed_urban_id": listed_urban, "ads": home[3], "all_ads": home[4]}
     if moved:
         result["street_from_description"] = {"street": description_street, "urban_id": urban_id,
                                              "street_id": street_id, "listed_urban_id": listed_urban}
     if not result["ok"]:
         return result["reason"], result
+    if NEARBY:  # ads around the flat move the level a quarter of the way (nearby.py); before the appraiser's blend
+        try:
+            near = nearby.nudge(subject, result, estimate, label_first_floors)
+        except Exception as e:
+            near = {"factor": 1.0, "why": f"{type(e).__name__}: {e}"}
+        result["nearby"] = near
+        if near["factor"] != 1.0:
+            rescale(result, near["factor"])
     if APPRAISER and appraiser_brief:
         if appraiser.STREET_CLASS and subject.urban_id and subject.street_id:
             try:  # the flat's same-class streets nearby, judged once per street (street_peers) and cached
@@ -404,6 +454,8 @@ def estimate_price(neighbourhood: str, area: float, floor: int, total_floors: in
     summary = (
         (f"The description puts the flat on {description_street} ({names.get(urban_id, urban_id).title()}), "
          f"not the listed address: priced there.\n" if moved else "") +
+        (f"Its street is filed under {names.get(urban_id, urban_id).title()} in {home[3]} of {home[4]} myhome ads, "
+         f"not under the listed {names.get(listed_urban, listed_urban).title()}: priced there.\n" if home else "") +
         (f"{complex_name} is a new residential complex: priced as a new building, not old as listed.\n"
          if made_new else "") +
         (f"The building's photos show a poor-quality new build: priced halfway to old (Soviet) buildings "

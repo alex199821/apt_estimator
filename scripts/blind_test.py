@@ -211,7 +211,7 @@ def category_of(blind, seen, captured):
     if not found:
         try:
             found = photos.subject_category(subject_photos(blind), seen.level, get_model(
-                timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING))
+                timeout=240, name=photos.CATEGORY_MODEL, thinking=photos.CATEGORY_THINKING), note=render_note(blind))
         except Exception as e:
             captured["category"] = {"error": f"{type(e).__name__}: {e}"}
             return None
@@ -337,6 +337,11 @@ def subject_photos(blind):
     return [str(p) for p in saved] or blind.get("photos") or []
 
 
+def render_note(blind):
+    """photos.render_note for the flat's description."""
+    return photos.render_note(" ".join(str(v or "") for v in (blind.get("description") or {}).values()))
+
+
 def photo_verdict(blind, model, captured):
     """The apartment's renovation level from its photos: the saved verdict, or a new one that is then saved."""
     hit = None if RECHECK_PHOTOS else SUBJECT_LEVELS.get(blind["key"])
@@ -344,7 +349,7 @@ def photo_verdict(blind, model, captured):
         captured["photo_cached"] = True
         return SimpleNamespace(level=hit["level"], confidence=hit.get("confidence"), reason=hit.get("reason"))
     try:
-        seen = assess_condition(subject_photos(blind), model)
+        seen = assess_condition(subject_photos(blind), model, note=render_note(blind))
     except Exception as e:
         captured["photo_error"] = f"{type(e).__name__}: {e}"
         return None
@@ -442,7 +447,7 @@ def corrected(blind, answer):
     listed = {"neighbourhood": loc["neighbourhood"], "area": x.get("area_m2"), "floor": x.get("floor"),
               "total_floors": x.get("floors_total"), "building": x.get("building"), "rooms": x.get("rooms"),
               "bedrooms": x.get("bedrooms")}
-    fixed, changes = listing_facts.reconcile(listed, listing_facts.read([(answer["id"], text)])[answer["id"]])
+    fixed, changes = listing_facts.reconcile(listed, listing_facts.read([(answer["id"], text)])[answer["id"]], text)
     if not changes:
         return blind, []
     out = copy.deepcopy(blind)
@@ -518,6 +523,8 @@ def run_one(blind, answer, model):
     seen = inspected(blind, photo_verdict(blind, lite, captured), captured)  # Flash Lite, 16 Dec 2026
     photo_level = seen.level if seen and seen.level != "unclear" else None
     category = category_of(blind, seen, captured)
+    if category and E.grade_level(category.get("looks")):  # the grades decide the label (the user, 16 Dec 2026)
+        photo_level = E.grade_level(category["looks"])
     house = house_class_of(blind, captured)
     renovation_place = None if category else place_of(blind, seen, captured)
     first_floor = first_floor_of(blind, answer, lite)

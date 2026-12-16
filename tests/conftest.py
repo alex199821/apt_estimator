@@ -33,3 +33,11 @@ def no_comparable_photo_checks(monkeypatch):
     """Tests never call a photo model or read the real photo cache (data/photo_levels.json)."""
     from apartment_estimator import tools
     monkeypatch.setattr(tools, "CHECK_COMPARABLE_PHOTOS", False)
+
+
+@pytest.fixture(autouse=True)
+def no_local_market_copy(monkeypatch):
+    """Tests price from their own fake searches, never from the real local market copy (data/market_full.json.gz)."""
+    from apartment_estimator import tools
+    monkeypatch.setattr(tools, "LOCAL_SEARCH", False)
+    monkeypatch.setattr(tools, "NEARBY", False)

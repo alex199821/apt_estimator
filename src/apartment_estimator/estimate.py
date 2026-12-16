@@ -65,6 +65,13 @@ CATEGORY_LEVEL = {6: "premium", 5: "modern", 4: "standard", 3: "old_livable", 2:
                   1: "needs_full_renovation", 0: "ruined"}  # the nearest level, when a person picks the category
 
 
+def grade_level(looks):
+    """The renovation level that the photo grades give (the user, 16 Dec 2026: the grades decide; the separate AI
+    level check called 56 flats graded standard "modern"): the level of their rounded mean, or None without grades."""
+    looks = [c for c in looks or [] if c in CATEGORY_LEVEL]
+    return CATEGORY_LEVEL[int(st.mean(looks) + 0.5)] if looks else None
+
+
 def subject_renovation(subject):
     """The subject's renovation in $/m2: the mean of its category looks; without them its level, and half a step down
     or up at the weak or strong end of it. Unfinished flats (frames, works in progress) always go by their level."""
@@ -101,12 +108,25 @@ NOT_COMPARABLE_WORDS = [
 # Live full runs, same 112 flats (11 Dec night): +-35% (2313) within 3% 33, 5% 54, 10% 81, median 5.4%; +-30% (2331)
 # 37 / 51 / 80 / 5.7%; +-30% also found no comparables for apt_033. Kept at +-35%.
 AREA_RANGE = 0.35
+# Big flats also take smaller ads, moved to their size by SIZE_EXPONENT (the user, 16 Dec 2026: a 290 m2 flat must see
+# 120 m2 flats). From BIG_FLAT_M2 the window reaches down to BIG_FLAT_FLOOR_M2; it changes flats over 185 m2 only.
+BIG_FLAT_M2 = 150
+BIG_FLAT_FLOOR_M2 = 120
+
+
+def area_window(area):
+    """The m2 range of the comparables: +-AREA_RANGE, and for big flats down to BIG_FLAT_FLOOR_M2."""
+    low = area * (1 - AREA_RANGE)
+    if BIG_FLAT_M2 and area >= BIG_FLAT_M2:
+        low = min(low, BIG_FLAT_FLOOR_M2)
+    return low, area * (1 + AREA_RANGE)
 # Bigger flats ask less per m2. Measured on 10 Dec 2026 on 5,968 live listings in 21 neighbourhoods
 # (scripts/measure_market.py), against flats in the same neighbourhood, building type and condition with the
 # same bedrooms: each doubling of m2 lowers $/m2 by 15.0% in old buildings and 8.9% in new ones (by band, against
 # 50-65 m2: <50 +4%, 65-90 -6%, 90-120 -11%, 120+ -15%; close to a straight line in log m2). Each comparable's
 # $/m2 is moved to the subject's size along this curve: (subject m2 / comparable m2) ** SIZE_EXPONENT.
 SIZE_EXPONENT = {"old": math.log2(1 - 0.150), "new": math.log2(1 - 0.089)}
+
 # The rise stops for small flats (the user, 15 Dec 2026): a flat under this many m2 gets the $/m2 of one of this size. 11
 # worked-on flats under 45 m2, saved results: 8 were too high, mean miss 11.2 -> 9.0%, lean +7.4 -> +1.8; from 45 to 55 m2
 # there was no lean. Any stop from 40 to 60 gives about the same. 0 = no stop.
@@ -589,7 +609,8 @@ def why_not_comparable(listing, subject):
         return f"price is a typo (${per_m2}/m2)"
     if listing.get("price_from"):
         return "'price from' listing"
-    if not subject.area * (1 - AREA_RANGE) <= area <= subject.area * (1 + AREA_RANGE):
+    low, high = area_window(subject.area)
+    if not low <= area <= high:
         return "other size"
     if (listing.get("floor") or 0) <= 0:
         return "basement"

@@ -28,10 +28,13 @@ def test_a_street_typed_in_english_is_found_by_its_surname():
     assert where["status"] == "found" and where["street_id"] == 10123
 
 
-def test_a_typo_gets_suggestions_that_resolve():
-    where = web.resolve_street(38, "Abashadze")  # a typo; Vake's Abashidze is stored in Georgian: აბაშიძე ი
+def test_a_typo_resolves_or_gets_suggestions_that_resolve():
+    # Vake's Abashidze is stored in Georgian: აბაშიძე ი. One letter off is the same surname (streets._same_surname)
+    right = web.resolve_street(38, "abashidze i")
+    assert right["status"] == "found"
+    assert web.resolve_street(38, "Abashadze")["street_id"] == right["street_id"]
+    where = web.resolve_street(38, "Abshidz")  # too far off: suggestions
     assert where["status"] == "unknown" and "abashidze i" in where["suggestions"]
-    assert web.resolve_street(38, "abashidze i")["status"] == "found"
 
 
 def test_an_unknown_street_comes_back_as_a_question():

@@ -2455,3 +2455,120 @@ ceiling height, windows and fixed details, "high or low class when it was built"
   11.06 (Lite differs on 98 flats). No loss. Committed 16 Dec 2026.
 - INSPECTOR REMOVED (the user, 16 Dec 2026): tools.INSPECTOR and blind_test.INSPECT_FINISH False. It changed no price on
   learning or tuned. The locked Flash Lite run above still had it on (mostly its saved verdicts).
+- RECTANGLE WINDOWS -5% (the user's strict test, 16 Dec 2026; data/version_test/rect_windows; Flash Lite reads the photos).
+  It says yes on almost every flat (learning+tuned 201 of 212, locked 140 of 149), so it works as a flat -5% on nearly
+  all. LOCKED (the user asked; fresh Flash Lite run, totals): within 3/5/7.5/10/12.5/15/20%, >20, mean: 39/61/78/92/105/
+  114/126, 23, 10.69 -> 34/52/78/94/108/115/126, 23, 10.54; lean +1.0 -> -3.7; closer 63, further 77. Not built.
+- BUG HUNT STARTED (the user, 16 Dec 2026, on new_118): the site says floor 2/5; the text says "high 1st floor (the 1st
+  floor has no stairs)"; the description reader read floor 1 and the "description wins" rule replaced 2 with 1, so the
+  first-floor checks ran and the photo check called it "dark, facing a wall" (x0.77) though the facade photo shows a
+  normal street. Description overrides across all lists: neighbourhood 18, area 10, rooms 10, bedrooms 8, total floors 8,
+  floor 4, building 3. NEXT: check every override against the ad and photos; check the first-floor "dark" verdicts.
+- THE USER'S FLAT-BY-FLAT REVIEW (16 Dec 2026). (1) NEIGHBOURHOOD FROM THE AD IS SOMETIMES WRONG: apt_176 filed Sop. Dighomi,
+  address Vazha-Pshavela II lane (338/338 market ads on that street are Saburtalo); apt_162 filed Chugureti, Grozny St
+  (13/13 ads are Kukia = upper Chugureti). A crude first-word street match finds 16 tested flats whose street sits in
+  another neighbourhood in 80%+ of market ads (7 learning, 1 tuned, 8 locked); long avenues and ss.ge/myhome name
+  differences make some doubtful. Not fixed: fix to test = street decides the neighbourhood. (2) Grader: apt_146 graded
+  5 (user: standard 4), apt_187 graded 5 (user: premium 6); the user's grades bring both closer. new_132 and new_012
+  are already priced as grade 4: their "modern" label does not move the price; their misses come from elsewhere.
+  (3) Big flats lean high: learning+tuned 90-120 m2 +2.9%, 120+ +1.8%; locked +2.9%, +4.0% (misses 12.2, 15.5).
+  Comparables are already big flats of the same neighbourhood (+-35% size). Not changed.
+- STREET DECIDES THE NEIGHBOURHOOD (the user, 16 Dec 2026: "fix it fast"): streets.street_home, tools.STREET_HOME. The
+  flat is priced where myhome files its street when the listed neighbourhood holds fewer than 2 of the street's ads,
+  another one holds 80%+ and at least 5, and both are in the same district (without that, a bad address match sent a
+  Didube flat on Tsereteli Ave to Vake). Moves 18 tested flats (8 learning, 2 tuned, 8 locked); on 4 learning flats the
+  agent had not already fixed it. Free check without AI on those 4 + 1 tuned: mean miss 8.45 -> 6.18. Test added.
+- RENOVATION LABEL FROM THE GRADES (the user, 16 Dec 2026: the grades are right, the AI's "modern" is not):
+  estimate.grade_level; blind_test and tools use it for every graded flat. The label changes on 39 learning and 21 tuned
+  flats; no price moves (the price already came from the grades). 120 tests pass.
+- TEXT VS AD (the user: keep trusting the text, but state the contradictions): 50 on the tested flats (neighbourhood 16,
+  area 9, rooms 8, total floors 6, bedrooms 5, floor 4, building 2), listed in data/reports/text_vs_ad.html.
+- BANK FIGURES IN THE OFFLINE SCORES ARE INDEXED: exp_base.load raises each stated bank figure by Geostat's Tbilisi
+  price index in dollars from the ad's date to December (up to +8%). The program's
+  own run reports use the stated figure. Learning against stated: 29/61/90, 10.22 (indexed 37/70/93, 8.48); tuned
+  7.48 (7.45). Waiting for the user: which figure to score against.
+- WHAT THE FIXES DO (16 Dec 2026; free, no AI: moved flats re-priced from both neighbourhoods, the ratio applied to their
+  full price). Street rule: learning indexed 37/70/93 8.48 -> 38/69/93 8.50, stated 10.22 -> 10.16; tuned 7.45 -> 7.48
+  (stated 7.48 -> 7.50). Of the 4 moved learning flats, 2 got closer and 1 further; of the 2 tuned, 1 further (myhome
+  files Varazi St under Lisi lake, as its own ad says). Label rule: no price moves. Text rule: unchanged. None of the three explains the big misses.
+- SIZE EFFECT BY AREA (the user, 16 Dec 2026, on all 361 priced bank valuations; data/version_test/size_by_area/check.py;
+  within-neighbourhood fits, old/new and photo grade held the same, stated bank figures). Bank $/m2 per doubling of m2:
+  Vake-Saburtalo -5.2% (95% -8.6 to -2.4), outer districts (Gldani-Nadzaladevi, Isani-Samgori, Didube-Chugureti) -10.2%
+  (-13.2 to -7.3), Old Tbilisi -9.1% (25 flats). Market ads say the same: Vake-Saburtalo -6.2 new / -6.8 old, Old
+  Tbilisi -1.6 / -3.1, outer -9 to -13%. Our rule is one curve per building type (new -8.9%, old -15%). Our miss per
+  doubling: outer +6.2 points (95% +1.2 to +10.9: bigger flats priced further above the bank), Vake-Saburtalo +0.1.
+  Same direction on each list: learning+tuned outer +3.8 (luck alone), locked +12.2. Outer lean by size: under 60 m2
+  +2.5%, 60-90 +3.5%, 90-120 +7.0%, 120+ +8.7% (7 flats). Not built: a size curve per area is the idea to test.
+- SMALL-FLAT SIDE BY AREA (the user, 16 Dec 2026; size_by_area/small.py; knot 65 m2). $/m2 per halving below 65 m2 |
+  per doubling above. Bank: Vake-Saburtalo +9.3 (95% +3.1 to +17.2) | -3.7; outer +5.9 (luck) | -14.6 (-19.1 to -9.3);
+  Old Tbilisi 25 flats, too few. Market: Vake-Saburtalo +6.9 | -6.0; outer +10.7 | -11.4; Old Tbilisi +2.2 | +2.0.
+  Our miss: no small-side slope beyond luck anywhere (Vake-Saburtalo -1.7, outer -4.3); big side outer +8.6 (-0.4 to
+  +16.9). Lean by size, outer: under 45 m2 -1.8 (12 flats), 45-60 +4.1, 60-90 +3.5, 90-120 +7.0, 120+ +8.7. The
+  problem is the big side in the outer districts. Recommended source for a per-area curve: market ads (thousands of
+  ads, not the test flats). Not built.
+- PER-DISTRICT SIZE CURVE TESTED (the user, 16 Dec 2026: "market ads"; size_by_area/market_curves.py, test_curves.py).
+  Drop per doubling from every market ad (within neighbourhood, condition held): new Vake-Saburtalo 5.8, Old Tbilisi 3.5,
+  Isani-Samgori 9.1, Gldani-Nadzaladevi 9.1, Didube-Chugureti 11.8; old 9.0, 3.5, 10.8, 13.3, 7.7. Offline: learning
+  stated 10.22 -> 10.31 (+0.08, 95% -0.19 to +0.35), indexed 8.48 -> 8.50; tuned 7.48 -> 7.45. One city curve by the
+  same method (new 6.9, old 8.9): learning 10.38. NO GAIN: removed from the code. Why: comparables are already about the
+  flat's size (middle 91% of its m2, 82-108%), so the curve barely moves them. The outer-district big-flat gap is
+  between the bank and the asking prices of big flats there, not in the size adjustment.
+- FRESH FULL RUN OF 6 BIG FLATS (the user, 16 Dec 2026; scratchpad six_fresh, every saved answer cleared, today's
+  program). Re-reading everything changes little: 2 of the 6 moved closer, by about a fifth of their miss. Big new
+  flats are compared with mostly white-frame ads, so the renovation gap lifts the ads (apt_123 x1.22, apt_183 x1.12,
+  apt_156 x1.10); the bank sits 25-35% under the ads on 5 of 6. (A first try failed: the gcloud-sasha login had expired.)
+- LOGIC AUDIT (the user, 16 Dec 2026: "take it that our logic is wrong; only all green flags = correct";
+  data/version_test/logic_audit, all 361 priced bank flats, free). STEP 1 SEARCH: ads per flat median 66 (big flats 44);
+  15 flats under 15 ads miss more (15.1 vs 10.2); for them the full crawl has median 44 with the same rules, 264 at half
+  to double the m2 (the live search sees only today's ads of one neighbourhood). STEP 2 ADJUSTMENTS (do adjusted ads
+  agree?): new buildings: size -2.4%/doubling left (RED), black frame +3.7% (RED), white frame +0.8, old renovated -1.1,
+  first floor +1.5, top -0.7; old buildings: white frame +4.6% (RED), top floor -2.7% (RED), size, old renovated, first
+  floor green. STEP 3 BANK FACTOR: against the stated figure, the age of the bank figure drives the lean (+9.2 points a
+  year, 95% +4.8 to +13.8: under 3 months +0.7%, over 9 months +7.6%); against the indexed figure it is gone (+0.6). So
+  scoring against the indexed figure is right. Nothing else beyond luck together (size +2.6/doubling borderline). By
+  group: grade-3 flats lean +7.2% (95% +2.5 to +12.2). Most of the miss is flat-by-flat scatter, not a broken step.
+- BIG FLATS TAKE SMALLER ADS (16 Dec 2026): flats of 150 m2 and over also use ads down to 120 m2 (estimate.area_window;
+  only flats over 185 m2 change). Offline on learning and tuned: 1 learning flat, 4 tuned; mixed, too few to judge.
+- SIZE CURVE FROM THE BANK (16 Dec 2026): the bank's own curve is gentler than the market's (new about -4%, old about
+  -10% per doubling vs -8.9 / -15). Used for the adjustment it gave no gain on learning; the market curve stays.
+- BIG-FLAT RULE KEPT (the user, 16 Dec 2026, "Keep it"), though learning showed no gain: learning mean 9.46 -> 9.49,
+  within 10% 65 -> 64; tuned 7.45 -> 7.35, one more flat in each band (offline, indexed bank). Uncommitted.
+- One learning flat removed from the test on the user's word (16 Dec 2026): its listed area seems to include a basement.
+- FLAT-BY-FLAT REVIEW of the worst learning and tuned flats (16 Dec 2026, offline). Bugs found: the photo grader graded
+  AI-made interior renders as the flat's renovation; a nearly finished flat (one bare ceiling) was called "in progress"
+  and lost its grades; a high first floor read as floor 1 (known); the complex directory misses complexes listed under
+  another name or not at all; the report priced tuned flats from a run made before today's street code; a street name
+  without its numeral ("Teimuraz") does not match the numbered street. Not fixed yet.
+- FIXES FROM THE REVIEW (16 Dec 2026, evening, uncommitted): photo readers told to ignore renders (and told when the
+  ad's text says it has some), "in progress" only when several rooms are unfinished; a "high first floor" keeps the
+  listing's floor; an unfound complex is looked for by its developer on the flat's street; an address without the
+  street's numeral finds the only such street. The photo changes still need a paid re-read to be judged.
+
+### ss.ge as a source of comparables (16 Dec 2026)
+A module read ss.ge's search the way `myhome.Client.search` reads myhome (neighbourhood, size, building, condition and
+Soviet series filters) and returned myhome-shaped listings. Removed on 16 Dec 2026 (the user: no need for it). Tried on
+50 holdout flats with the same pricing, only the ads' source swapped: ss.ge alone or ss.ge with myhome was no more
+accurate than myhome alone; the same-series filter helped none of the three flats it applied to.
+20 more holdout flats (70 in all): ss.ge did better on those 20, but over all 70 the three sources tie within
+noise; the same-series filter again gave no gain.
+
+### v1 engine (16 Dec 2026, night)
+- SEARCH BY BUILDING TYPE: myhome is asked for old buildings only or new only (`statuses`), so its page cap is no
+  longer shared; ads per flat rose (middle 67 -> 92). Live, learning mean miss 8.62 -> 8.54, tuned 7.30 -> 7.19.
+- LOCAL COPY OF THE MARKET: `scripts/crawl_market.py` downloads every Tbilisi flat for sale (about 85,000 ads, an hour)
+  into `data/market_full.json.gz`; the main search reads every ad of the neighbourhood from it (no 48-ad cap, reposts
+  merged as before) and falls back to live myhome when the copy is missing or older than 3 days
+  (`tools.LOCAL_SEARCH`, `nearby.search`). The crawl has to be run every 3 days.
+- STREET MAP: `street_geo.py` places our streets on OpenStreetMap ways by name (never listing pins): bridges, squares
+  and parks left out, Georgian names first, same-name streets in different places kept apart. `data/street_geo.json`.
+- NEARBY NUDGE (`nearby.py`, `tools.NEARBY`): the neighbourhood stays the base; when the flat's street or the streets
+  within 0.5-2 km hold 50+ similar ads (same building type, similar height) from 5+ buildings, the level moves a quarter
+  of the way toward their middle; the street factor stays. Pricing from nearby ads alone lost on every list.
+- COMBINED CHECK (all ads from the 16 Dec copy, mean miss / within 5% / within 10%): learning live search 8.62 / 44 /
+  67 -> v1 8.47 / 41 / 68; tuned 7.30 / 43 / 83 -> 7.02 / 53 / 80; holdout 10.12 / 59 / 96 -> 9.97 / 63 / 98. The
+  same program on another day's ads moves learning by about half a point: today's gains are of that size.
+- TRIED AND NOT KEPT: comparables from nearby streets only (3 versions); a stronger Saburtalo street cut; a cut for
+  dated renovations and a lift for first floors; more weight for the AI appraiser when it says higher (a small gain on
+  learning, left out on the user's word); a no-lift cut for high floors (no learning flat to test it on).
+- CLEAN-UP: the one-off experiment scripts and the local test folders were removed; every experiment's result is in
+  these notes (the local full notes also keep an index of the 70 test folders).

@@ -14,6 +14,7 @@ Gemini reads each description once (cached by listing ID and text in data/listin
 import hashlib
 import json
 from pathlib import Path
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -124,9 +125,16 @@ def read(rows, model=None):
     return {i: cache.get(_key(i, t)) or {} for i, t in rows}
 
 
-def reconcile(listed, stated):
+# A "high first floor" (მაღალი პირველი სართული) is the first floor of flats above a ground floor of shops, a lobby or a
+# half-basement: when the listing puts it higher, the listing's floor stays (16 Dec 2026: new_118, listed 2/5, "a high
+# first floor ... below it are commercial spaces, a hotel", was read as floor 1 and cut as a dark ground floor, -33.2%
+# against the bank; on floor 2 -13.2%).
+HIGH_FIRST = re.compile(r"მაღალ\w*\s+(1|პირველ)\S*\s+სართ|high\s+(1st|first)\s+floor|высок\w*\s+(1|перв)\S*\s+этаж", re.I)
+
+
+def reconcile(listed, stated, text=None):
     """(fixed, changes): the listed facts with the description's value wherever the two contradict, or where the
-    listing gives none."""
+    listing gives none. text: the description, for HIGH_FIRST."""
     fixed, changes = dict(listed), []
 
     def put(field, value, why=""):
@@ -146,7 +154,8 @@ def reconcile(listed, stated):
     if floors and 1 <= floors <= 60 and floors != listed.get("total_floors"):
         put("total_floors", floors)
     floor = stated.get("floor")
-    if floor and floor >= 1 and floor != listed.get("floor") and floor <= (fixed.get("total_floors") or 99):
+    high_first = floor == 1 and (listed.get("floor") or 0) > 1 and text and HIGH_FIRST.search(text)
+    if floor and floor >= 1 and floor != listed.get("floor") and floor <= (fixed.get("total_floors") or 99) and not high_first:
         put("floor", floor)
     if stated.get("building") in ("new", "old") and stated["building"] != listed.get("building"):
         put("building", stated["building"])

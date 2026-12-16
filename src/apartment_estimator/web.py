@@ -81,15 +81,11 @@ def resolve_street(urban_id, text, listed_street_id=None):
     sid = streets.street_id_for(urban_id, text)
     if sid:
         return hit("found", urban_id, sid)
-    found = {p for k in streets.street_keys(text) for p in streets._by_key().get(k, ())}
-    here = [p for p in found if p[0] == urban_id]
-    if here:
-        return hit("found", *max(here, key=lambda p: streets._listings(*p)))
-    districts = streets.table().get("districts", {})
-    mine = districts.get(str(urban_id))
-    near = [p for p in found if mine and districts.get(str(p[0])) == mine and streets._listings(*p) >= streets.STATED_MIN]
-    if near:
-        u, sid = max(near, key=lambda p: streets._listings(*p))
+    pick = streets.best_street(text, urban_id, streets.STATED_MIN, here_min=0)  # by surname, never any one word
+    if pick and pick[0] == urban_id:
+        return hit("found", *pick)
+    if pick:
+        u, sid = pick
         names = {v: k.title() for k, v in myhome.URBAN_IDS.items()}
         return hit("moved", u, sid, listed_urban_id=urban_id, urban_name=names.get(u, str(u)))
     typed = latin(streets.normalise(text) or text)  # compared in Latin letters: typos in either alphabet

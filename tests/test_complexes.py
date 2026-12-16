@@ -75,3 +75,18 @@ def test_the_complex_factor_replaces_the_street_factor():
     assert r["asking_level_usd_m2"] == round(2000 * r["complex"]["factor"])
     plain = estimate([flat], Subject(140, 3, 5, "new", "new", urban_id=70, street_id=5))
     assert plain["complex"] is None and plain["asking_level_usd_m2"] == 2000
+
+
+def test_a_complex_listed_under_another_name_is_found_by_developer_and_street(monkeypatch):
+    # new_003 (16 Dec 2026): "Archi Central Park" at Tamarashvili St is listed as "Archi Tamarashvili"
+    t = {"brands": ["archi"], "spellings": {}, "complexes": {
+        "architamarashvili": {"name": "Archi Tamarashvili", "listings": [[1, 38, 22087, 58, 28, 29, 162400, 1.07, ""]]},
+        "cityzencentralpark": {"name": "Cityzen Central Park", "listings": [[2, 38, 22087, 60, 5, 12, 150000, 1.1, ""]]},
+        "axispalace": {"name": "Axis Palace", "listings": [[3, 47, 3148, 60, 5, 20, 150000, 1.1, ""]]},
+        "axistowers": {"name": "Axis Towers", "listings": [[4, 47, 3148, 60, 5, 20, 150000, 1.1, ""]]}}}
+    monkeypatch.setattr(complexes, "table", lambda: t)
+    assert complexes.find("Archi Central Park") is None
+    assert complexes.find_on_street("Archi Central Park", 38, 22087) == "architamarashvili"
+    assert complexes.find_on_street("Archi Central Park", 38, 999) is None  # not on its street
+    assert complexes.find_on_street("Axis Tsintsadze", 47, 3148) is None  # two Axis complexes there
+    assert complexes.find_on_street("Archi Central Park", 38, None) is None

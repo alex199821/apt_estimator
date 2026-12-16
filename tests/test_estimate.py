@@ -457,3 +457,27 @@ def test_a_basement_inside_the_listed_area_counts_for_less():
     f = lambda area, **kw: Subject(area, 3, 9, "old", "new", **kw)
     assert E.basement_factor(f(80)) == E.basement_factor(f(80, basement_m2=80)) == 1.0
     assert abs(E.basement_factor(f(100, basement_m2=20)) - (1 - (1 - E.BASEMENT_WEIGHT) * 0.2)) < 1e-9
+
+
+def test_the_street_decides_the_neighbourhood(monkeypatch):
+    from apartment_estimator import streets
+    # the address fits one street, filed under neighbourhood 2 in every ad; the ad says neighbourhood 1
+    monkeypatch.setattr(streets, "_fits", lambda a: [(2, (2, False), 0, 77, "ვაჟა-ფშაველას ii შეს")])
+    monkeypatch.setattr(streets, "_market_counts", lambda: {(2, 77): 40})
+    monkeypatch.setattr(streets, "table", lambda: {"streets": {}, "names": {}, "districts": {"1": "A", "2": "A", "3": "B"}})
+    assert streets.street_home(1, "ვაჟა-ფშაველას II შეს.")[:2] == (2, 77)
+    # never into another district, and the listed neighbourhood keeps a flat whose street it holds
+    monkeypatch.setattr(streets, "table", lambda: {"streets": {}, "names": {}, "districts": {"1": "B", "2": "A"}})
+    assert streets.street_home(1, "ვაჟა-ფშაველას II შეს.") is None
+    monkeypatch.setattr(streets, "table", lambda: {"streets": {}, "names": {}, "districts": {"1": "A", "2": "A"}})
+    monkeypatch.setattr(streets, "_fits", lambda a: [(2, (2, False), 0, 77, "x"), (1, (2, False), 0, 78, "x")])
+    monkeypatch.setattr(streets, "_market_counts", lambda: {(2, 77): 40, (1, 78): 3})
+    assert streets.street_home(1, "x") is None
+
+
+def test_the_photo_grades_decide_the_renovation_label():
+    from apartment_estimator import estimate as E
+    assert E.grade_level([4, 4, 4]) == "standard"
+    assert E.grade_level([4, 5, 5]) == "modern"
+    assert E.grade_level([6, 6, 5]) == "premium"
+    assert E.grade_level([]) is None

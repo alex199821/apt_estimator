@@ -2,7 +2,8 @@
 
 Listing text and the site's condition field are often wrong ("newly renovated" for a 13-year-old renovation,
 "current renovation" when only walls and ceiling are left), so the level comes from what the photos show.
-The model gets only the photos: no description, no site label, no price.
+The model gets only the photos: no description, no site label, no price; the one exception is a line saying
+the text calls some pictures renders (render_note).
 
 The levels (asked for on 9 Dec 2026) go from 1, a ruined flat, to 6, premium, plus the frame stages of new
 buildings. estimate.RENOVATION_USD_M2 says what each is worth.
@@ -13,6 +14,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
+import re
 import threading
 from typing import Literal
 
@@ -21,6 +23,26 @@ from langsmith import tracing_context
 from pydantic import BaseModel, Field
 
 MAX_PHOTOS = 12  # listings put the best rooms first; 12 covers the flat without sending 30 pictures
+
+# Renders mixed in with the real photos (16 Dec 2026): new_104's ad shows its bare-ceiling, kitchenless rooms and, beside
+# them, computer pictures of how they could look; its text says "საილუსტრაციო რენდერები" (illustrative renders). The
+# grader graded the pictures [4, 5, 5]: +18.6% against the bank; read as in progress +3.1%.
+RENDERS = ("Some photos may be computer renders, visualisations or virtually staged rooms (perfect light, placed "
+           "furniture and decor), often mixed in with real photos of a plainer or unfinished flat: they are not this "
+           "apartment. Ignore them completely and judge only the real photographs. Developer renders and furniture "
+           "catalogue pictures are not the apartment either.")
+RENDER_WORDS = re.compile(r"რენდერ|ვიზუალიზაც|საილუსტრაციო|\brender|visuali[sz]|illustrative|рендер|визуализ", re.I)
+
+
+def render_note(text):
+    """A line for the photo readers when the ad's text says some of its pictures are renders, else ""."""
+    return ("The seller's text says some of these pictures are renders or illustrations, not photos of the flat: "
+            "judge only the real photographs." if text and RENDER_WORDS.search(text) else "")
+
+
+def _with_note(prompt, note):
+    return f"{prompt}\n\n{note}" if note else prompt
+
 
 LEVELS = {
     "ruined": "1. Ruined: needs structural repair. Cracked or collapsing walls, damaged ceilings or roof, "
@@ -35,8 +57,10 @@ LEVELS = {
               "kitchen and bathroom, nothing worn.",
     "premium": "6. Premium: a high-end or designer renovation: expensive materials, custom furniture and "
                "lighting, designer bathroom and kitchen.",
-    "in_progress": "Renovation in progress: clearly not finished. Some rooms with bare plaster, screed or "
-                   "unfinished ceilings, tools and materials lying around.",
+    # "Several rooms" (16 Dec 2026): new_128, done but for one bare ceiling and bulkhead over its living-kitchen, was
+    # called in progress and lost its grades (-14.3% against the bank; graded 4: -1.4%).
+    "in_progress": "Renovation in progress: clearly not finished in several rooms: bare plaster or screed, "
+                   "unfinished walls or ceilings, tools and materials lying around.",
     "white_frame": "White or green frame (a new building): plastered walls and screed floors, no finished "
                    "floors, no kitchen, no finished bathroom; maybe windows, wiring and pipes.",
     "black_frame": "Black frame (a new building): bare concrete or brick, no plaster, no screed.",
@@ -50,8 +74,9 @@ PROMPT = ("These are the photos of one apartment for sale in Tbilisi. Decide its
 Judge the rooms, not the building, the entrance or the view. If rooms differ, go by the main rooms
 (living room, kitchen, bedrooms) and the bathroom. Nearly finished counts as finished: if the floors, walls,
 ceilings, doors and bathroom tiles are done and only light fittings, sanitary ware, kitchen cabinets, skirting or
-furniture are missing, judge the finished renovation (standard or modern), not in_progress. Developer renders and furniture catalogue pictures are not
-the apartment: ignore them. Between two levels, choose the lower one unless the photos clearly show the higher.""")
+furniture are missing, judge the finished renovation (standard or modern), not in_progress; so is a finished flat
+with one unfinished ceiling or bulkhead. """ + "{renders}" + """ Between two levels, choose the lower one unless the
+photos clearly show the higher.""").replace("{renders}", RENDERS)
 
 
 # For comparables the question is what level the flat is being sold at: its asking price follows that, not a
@@ -185,15 +210,16 @@ def thumbnail(url):
     return url
 
 
-def assess_condition(photo_urls, model, max_photos=MAX_PHOTOS, small=False, prompt=None):
+def assess_condition(photo_urls, model, max_photos=MAX_PHOTOS, small=False, prompt=None, note=""):
     """The renovation level from the photos: an Assessment, or None without photos.
-    small: use myhome.ge's thumbnails (cheaper; used for comparables). prompt: instead of PROMPT."""
+    small: use myhome.ge's thumbnails (cheaper; used for comparables). prompt: instead of PROMPT. note: a line added
+    to it (render_note)."""
     urls = [thumbnail(u) if small else u for u in list(photo_urls)[:max_photos]]
     with ThreadPoolExecutor(6) as pool:
         images = [x for x in pool.map(lambda u: _try(_download, u), urls) if x]
     if not images:
         return None
-    content = [{"type": "text", "text": prompt or PROMPT}] + \
+    content = [{"type": "text", "text": _with_note(prompt or PROMPT, note)}] + \
               [{"type": "image_url", "image_url": {"url": i}} for i in images]
     out = model.with_structured_output(Assessment, include_raw=True).invoke([{"role": "user", "content": content}])
     _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
@@ -613,7 +639,8 @@ Also:
 - Judge what stays after the sale: floors, walls, ceilings, mouldings, doors, windows, tiles, plumbing, built-in kitchen. Furniture, art, lamps, curtains and clutter leave with the owner.
 - Good light, wide lenses and edited photos are not quality. Dark or poor photos are not a defect.
 - Nearly finished counts as finished: missing lamps, sanitary ware, kitchen units, skirting or furniture are not a minus.
-- Go by the whole flat. Ignore the building, the entrance, the view and developer renders.
+- Go by the whole flat. Ignore the building, the entrance and the view.
+- """ + RENDERS + """
 First write down what you see, the weak points first, then answer."""
 CATEGORY_LEVELS = PLACE_LEVELS + ("ruined",)  # finished flats only: frames and works in progress keep their level
 
@@ -705,13 +732,13 @@ class Category(BaseModel):
     reason: str = Field(description="At most 25 words")
 
 
-def _category_looks(images, model, votes):
+def _category_looks(images, model, votes, note=""):
     """Today's grader: each look picks the category itself (CATEGORY_PROMPT). {"looks", "category", "reason"} or None."""
     import contextvars
 
     def look(n):
         shown = images[::-1] if n % 2 else images  # every second look sees the photos in the other order
-        content = [{"type": "text", "text": CATEGORY_PROMPT}] + \
+        content = [{"type": "text", "text": _with_note(CATEGORY_PROMPT, note)}] + \
                   [{"type": "image_url", "image_url": {"url": i}} for i in shown]
         out = model.with_structured_output(Category, include_raw=True).invoke([{"role": "user", "content": content}])
         _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
@@ -727,13 +754,13 @@ def _category_looks(images, model, votes):
             "reason": next(x.reason for x in seen if x.category == middle)}
 
 
-def _checklist_looks(images, model, votes):
+def _checklist_looks(images, model, votes, note=""):
     """The checklist grader: each look rates the parts (CHECKLIST_PROMPT), checklist_category decides. Or None."""
     import contextvars
 
     def look(n):
         shown = images[::-1] if n % 2 else images
-        content = [{"type": "text", "text": CHECKLIST_PROMPT}] + \
+        content = [{"type": "text", "text": _with_note(CHECKLIST_PROMPT, note)}] + \
                   [{"type": "image_url", "image_url": {"url": i}} for i in shown]
         out = model.with_structured_output(Checklist, include_raw=True).invoke([{"role": "user", "content": content}])
         _count(getattr(model, "model", None) or getattr(model, "model_name", "?"),
@@ -762,7 +789,7 @@ def mix_categories(today, checklist):
     return {**checklist, "checklist": True}
 
 
-def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
+def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES, note=""):
     """{"looks": [4, 4, 5], "category": the middle one, "reason"} for a finished flat; None when the level is not a
     finished one or fewer than two looks could be read (the flat then keeps its level). With USE_CHECKLIST, today's
     grader and the checklist both look (the checklist after it) and mix_categories decides."""
@@ -771,10 +798,10 @@ def subject_category(photo_urls, level, model, votes=CATEGORY_VOTES):
     images = _spread_photos(photo_urls)
     if not images:
         return None
-    today = _category_looks(images, model, votes)
+    today = _category_looks(images, model, votes, note)
     if not USE_CHECKLIST:
         return today
-    return mix_categories(today, _checklist_looks(images, model, votes))
+    return mix_categories(today, _checklist_looks(images, model, votes, note))
 
 
 def category_line(found):

@@ -17,6 +17,8 @@ data/*
 !data/building_names.json
 !data/first_floor_facts.json
 !data/photo_levels.json
+# Where our streets lie, from OpenStreetMap by name (© OpenStreetMap contributors, ODbL): names and points only
+!data/street_geo.json
 
 # The bank values of the test flats: never publish
 scripts/bank_figures.py

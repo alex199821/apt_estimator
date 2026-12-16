@@ -21,7 +21,7 @@ class FakeMyhome:
     def __init__(self, listings):
         self.listings = {s["id"]: s for s in listings}
 
-    def search(self, urban_id, area_from, area_to, pages=5):
+    def search(self, urban_id, area_from, area_to, pages=5, status_id=None):
         return [dict(s) for s in self.listings.values()]
 
     def listing(self, link_or_id):

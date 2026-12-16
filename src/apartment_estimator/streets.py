@@ -62,28 +62,6 @@ def _stem(word):
     return w
 
 
-def _words(name):
-    words = re.sub(r"[\d#№.,;:()/\-\"'«»„“]+", " ", (name or "").lower()).split()
-    return [w for w in words if w not in TYPE_WORDS and len(w) >= 4]
-
-
-def street_keys(name):
-    """Every word of a street name that could be its surname, stemmed."""
-    return {_stem(w) for w in _words(name)}
-
-
-@lru_cache(maxsize=1)
-def _by_key():
-    """surname -> {(urban_id, street_id)} for every street name in the table (its longest word)."""
-    out = defaultdict(set)
-    for k, sid in table()["names"].items():
-        u, name = k.split("|", 1)
-        words = _words(name)
-        if words:
-            out[_stem(max(words, key=len))].add((int(u), sid))
-    return out
-
-
 def _listings(urban_id, street_id):
     return len(table()["streets"].get(f"{urban_id}:{street_id}", []))
 
@@ -94,19 +72,41 @@ def stated_street(urban_id, street_id, address, stated, min_listings=STATED_MIN)
     Agents post flats under a better-known street or neighbourhood nearby (apt_106: listed on Gelovani in
     Saburtalo; the text says Vaso Godziashvili Street, which myhome files under Vashlijvari). The named street
     is looked for in the flat's neighbourhood first, then in the other neighbourhoods of its district; it needs
-    min_listings listings to be trusted. None when the text names the listed street, or nothing is found."""
-    keys = street_keys(stated)
-    if not keys or not urban_id:
+    min_listings listings to be trusted. None when the text names the listed street, or nothing is found.
+    Matched by its surname, numbers and kind (_fits), never by any one word: "Zurab and Teimuraz Zaldastanishvili
+    St" once matched King Teimuraz St in Didi Digomi, and every Gldani microdistrict matched "Gldani VII" (16 Dec 2026)."""
+    if not stated or not urban_id:
         return None
-    listed = street_keys(address) | {key for key, places in _by_key().items() if (urban_id, street_id) in places}
-    if keys & listed:
-        return None
-    found = {p for k in keys for p in _by_key().get(k, ()) if _listings(*p) >= min_listings}
+    mine = _parts(stated)[0]
+    listed = [_parts(n)[0] for n in [address, *_names_by_street().get((urban_id, street_id), [])] if n]
+    if not mine or any(s and _same_surname(mine[0], s[0]) for s in listed):  # the listed street ("Nutsubidze" for
+        return None                                                          # "Nutsubidze IV plateau")
+    pick = best_street(stated, urban_id, min_listings)
+    return None if not pick or pick[1] == street_id else pick
+
+
+def _top_fits(name):
+    """The streets a name fits best: (urban_id, score, listings, street_id, name), the highest score only."""
+    fits = _fits(name)
+    top = max((f[1] for f in fits), default=None)
+    return [f for f in fits if f[1] == top]
+
+
+def best_street(name, urban_id, min_listings=STATED_MIN, here_min=None):
+    """(urban_id, street_id) of the street a written name means: in urban_id first (here_min listings, default
+    min_listings), else in another neighbourhood of its district (min_listings); the best fit, then the most listings.
+    By surname, numbers and kind (_fits), never by any one word. None when nothing fits."""
+    here_min = min_listings if here_min is None else here_min
     district = table().get("districts", {})
-    here = [p for p in found if p[0] == urban_id]
-    near = [p for p in found if district.get(str(p[0])) and district.get(str(p[0])) == district.get(str(urban_id))]
+    fits = _fits(name)
+    here = [f for f in fits if f[0] == urban_id and f[2] >= here_min]
+    near = [f for f in fits if f[0] != urban_id and f[2] >= min_listings and district.get(str(f[0]))
+            and district.get(str(f[0])) == district.get(str(urban_id))]
     pick = here or near
-    return max(pick, key=lambda p: _listings(*p)) if pick else None
+    if not pick:
+        return None
+    f = max(pick, key=lambda f: (f[1], f[2]))
+    return f[0], f[3]
 
 
 def _clean(rows, subject):
@@ -224,6 +224,13 @@ def match(urban_id, address):
         return {"street_id": sid, "how": "exact", "name": normalise(address), "candidates": [sid]}
     fits = [f for f in _fits(address) if f[0] == urban_id]
     if not fits:
+        # An address without the street's numeral ("თეიმურაზის ქ." for "თეიმურაზ I"): the one street of that name in
+        # the neighbourhood, whatever its numeral; none when there are more ("Gldani" fits every microdistrict).
+        # 16 Dec 2026: new_129 on "თეიმურაზის ქ." in Didi Digomi had no street; "თეიმურაზ I" there has 207 listings.
+        loose = {f[3]: f for f in _fits(address, any_numeral=True) if f[0] == urban_id}
+        if len(loose) == 1:
+            f = next(iter(loose.values()))
+            return {"street_id": f[3], "how": "matched", "name": f[4], "candidates": [f[3]]}
         return {"street_id": None, "how": "none", "name": None, "candidates": []}
     fits = [f[1:] for f in fits]
     fits.sort(reverse=True)
@@ -241,8 +248,9 @@ def match_anywhere(address, min_listings=STATED_MIN, district_of=None):
     return [(f[0], f[3], f[4], f[2]) for f in sorted(fits, key=lambda f: (f[1], f[2]), reverse=True)]
 
 
-def _fits(address):
-    """(urban_id, surnames shared, listings, street_id, name) of every street in the table the address fits."""
+def _fits(address, any_numeral=False):
+    """(urban_id, surnames shared, listings, street_id, name) of every street in the table the address fits.
+    any_numeral: an address with no numeral also fits a street with one ("I", "VII")."""
     surnames, numerals, initials, kind, _ = _parts(address)
     fits = []
     for (u, sid), names in _names_by_street().items():
@@ -250,7 +258,8 @@ def _fits(address):
         for name in names:
             s2, n2, i2, k2, main2 = _parts(name)
             # the surname must be the other's surname (its longest word), not any word in it
-            if (not surnames or not any(_same_surname(surnames[0], b) for b in main2) or n2 != numerals or k2 != kind
+            if (not surnames or not any(_same_surname(surnames[0], b) for b in main2)
+                    or (n2 != numerals and not (any_numeral and not numerals)) or k2 != kind
                     or (initials and i2 and not initials & i2)):
                 continue
             # the same word counts twice a nearly equal one ("ძმები კაკაბაძეების" before "კაკაბაძე პ")
@@ -267,3 +276,51 @@ def _fits(address):
 def find_street(urban_id, address):
     """The street ID of an address, written the myhome or the ss.ge way (match); None if no street fits."""
     return match(urban_id, address)["street_id"]
+
+
+# The street decides the neighbourhood (the user, 16 Dec 2026): sellers and ss.ge file a flat under a neighbourhood
+# that myhome, where the comparables come from, does not use for its street (apt_176: listed in Sop. Dighomi, on
+# Vazha-Pshavela II lane, which myhome files under Saburtalo in every ad; apt_162: Grozny St, Chugureti on the ad,
+# Kukia in every myhome ad). The flat is priced where myhome files its street, when that is clear, and only within
+# the listed neighbourhood's district (a bad address match once pointed a Didube flat on Tsereteli Ave to Vake).
+HOME_MIN = 5       # myhome ads the street needs in the neighbourhood it is moved to
+HOME_SHARE = 0.8   # ... and the share of all the street's ads that neighbourhood holds
+HOME_KEEP = 2      # the listed neighbourhood keeps the flat when it holds at least this many of the street's ads
+
+
+@lru_cache(maxsize=1)
+def _market_counts():
+    """(urban_id, street_id) -> myhome ads in the full crawl (data/market_full.json.gz)."""
+    from apartment_estimator.research import crawl
+    out = defaultdict(int)
+    for x in crawl():
+        if x.get("urban_id") and x.get("street_id"):
+            out[(int(x["urban_id"]), x["street_id"])] += 1
+    return out
+
+
+def street_home(urban_id, address, min_listings=HOME_MIN, share=HOME_SHARE, keep=HOME_KEEP):
+    """(urban_id, street_id, name, ads there, all ads) of the neighbourhood myhome files the address's street under,
+    when it is not the listed one, lies in the same district and holds most of the street's ads; None otherwise.
+    The street is the one the address fits best (the most surnames shared; numerals and kind must agree, _fits)."""
+    if not address or not urban_id:
+        return None
+    fits = _fits(address)
+    if not fits:
+        return None
+    top = max(f[1] for f in fits)
+    counts = _market_counts()
+    fits = [(f[0], f[3], f[4], counts.get((f[0], f[3]), 0)) for f in fits if f[1] == top]
+    total = sum(f[3] for f in fits)
+    if not total or sum(f[3] for f in fits if f[0] == urban_id) >= keep:
+        return None
+    by_urban = defaultdict(int)
+    for f in fits:
+        by_urban[f[0]] += f[3]
+    best = max(by_urban, key=by_urban.get)
+    district = table().get("districts", {})
+    if (best == urban_id or by_urban[best] < min_listings or by_urban[best] / total < share
+            or not district.get(str(best)) or district.get(str(best)) != district.get(str(urban_id))):
+        return None
+    u, sid, name, _ = max((f for f in fits if f[0] == best), key=lambda f: f[3])
+    return best, sid, name, by_urban[best], total

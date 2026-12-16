@@ -55,9 +55,38 @@ def test_a_street_named_in_the_description_moves_the_flat_within_its_district(mo
          "names": {"47|მარშალ გელოვანის": 299, "39|გოძიაშვილი ვ": 3384, "1|abashidze": 5},
          "districts": {"47": "Vake-Saburtalo", "39": "Vake-Saburtalo", "1": "Old Tbilisi"}}
     monkeypatch.setattr(streets, "table", lambda: t)
-    streets._by_key.cache_clear()
+    streets._names_by_street.cache_clear()
     assert streets.stated_street(47, 299, "მარშალი გელოვანი გამზირი 2", "Vaso Godziashvili Street") == (39, 3384)
     assert streets.stated_street(47, 299, "მარშალი გელოვანი გამზირი 2", "Marshal Gelovani Avenue") is None  # same street
     assert streets.stated_street(47, 299, "მარშალი გელოვანი გამზირი 2", "Abashidze Street") is None  # other district
     assert streets.stated_street(47, 299, "მარშალი გელოვანი გამზირი 2", "Vaso Godziashvili Street", min_listings=7) is None
-    streets._by_key.cache_clear()
+    streets._names_by_street.cache_clear()
+
+
+def test_a_description_street_is_matched_by_its_surname_and_numbers_not_any_word(monkeypatch):
+    # 16 Dec 2026: "Zurab and Teimuraz Zaldastanishvili St" matched a Teimuraz street in Didi Digomi (29) on the first
+    # name, and every Gldani microdistrict matched "Gldani VII"
+    rows = [[i, 60, 2, 9, 1.0] for i in range(6)]
+    t = {"streets": {"47:31282": rows, "29:7257": rows * 30, "2:317": rows * 30, "2:318": rows},
+         "names": {"47|ზურაბ და თეიმურაზ ზალდასტანიშვილების": 31282, "29|მეფე თეიმურაზის": 7257,
+                   "2|გლდანი vii მ რ": 317, "2|გლდანი viii მ რ": 318},
+         "districts": {"47": "Vake-Saburtalo", "29": "Vake-Saburtalo", "2": "Gldani-Nadzaladevi"}}
+    monkeypatch.setattr(streets, "table", lambda: t)
+    streets._names_by_street.cache_clear()
+    assert streets.stated_street(47, None, "I კვარტალი - ვაჟა ფშაველა", "Zurab and Teimuraz Zaldastanishvili St") == (47, 31282)
+    assert streets.stated_street(2, None, "", "გლდანის VIII მიკრორაიონი") == (2, 318)
+    assert streets.stated_street(2, 318, "გლდანი viii მ რ", "გლდანის VIII მიკრორაიონი") is None  # the listed street
+    streets._names_by_street.cache_clear()
+
+
+def test_an_address_without_the_streets_numeral_finds_the_only_such_street(monkeypatch):
+    # new_129 (16 Dec 2026): "თეიმურაზის ქ." in Didi Digomi is the table's "თეიმურაზ i"; "Gldani" alone fits several
+    rows = [[i, 60, 2, 9, 1.0] for i in range(6)]
+    t = {"streets": {"29:7257": rows, "2:317": rows, "2:318": rows},
+         "names": {"29|თეიმურაზ i": 7257, "2|გლდანი vii მ რ": 317, "2|გლდანი viii მ რ": 318}, "districts": {}}
+    monkeypatch.setattr(streets, "table", lambda: t)
+    streets._names_by_street.cache_clear()
+    assert streets.find_street(29, "თეიმურაზის ქ.") == 7257
+    assert streets.find_street(2, "გლდანის მიკრორაიონი") is None
+    assert streets.find_street(2, "გლდანის VIII მიკრორაიონი") == 318
+    streets._names_by_street.cache_clear()

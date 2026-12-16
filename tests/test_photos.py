@@ -198,3 +198,17 @@ def test_subject_category_mixes_both_graders(monkeypatch):
     assert photos.subject_category(["a.jpg"], "modern", BothModel([5, 5, 4], new))["category"] == 5
     monkeypatch.setattr(photos, "USE_CHECKLIST", False)
     assert photos.subject_category(["a.jpg"], "old_livable", BothModel([4, 4, 3], old))["category"] == 4
+
+
+def test_the_photo_readers_are_told_about_renders():
+    # new_104 (16 Dec 2026): its text says "საილუსტრაციო რენდერები" and the grader graded the renders
+    assert photos.render_note("საილუსტრაციო რენდერები დაგეხმარებათ უკეთ დაინახოთ")
+    assert photos.render_note("Illustrative renders will help you see it") and not photos.render_note("ახალი რემონტით")
+    assert photos.RENDERS in photos.PROMPT and photos.RENDERS in photos.CATEGORY_PROMPT
+    assert photos._with_note("P", "") == "P" and photos._with_note("P", "N") == "P\n\nN"
+
+
+def test_in_progress_needs_several_unfinished_rooms():
+    # new_128 (16 Dec 2026): one bare ceiling over a finished living-kitchen was called in progress
+    assert "several rooms" in photos.LEVELS["in_progress"]
+    assert "one unfinished ceiling or bulkhead" in photos.PROMPT

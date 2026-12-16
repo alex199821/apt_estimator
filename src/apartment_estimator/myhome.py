@@ -145,12 +145,16 @@ class Client:
                 time.sleep(10 * (attempt + 1))
         raise error
 
-    def search(self, urban_id, area_from, area_to, pages=2):
+    def search(self, urban_id, area_from, area_to, pages=2, status_id=None):
         """Apartments for sale in one neighbourhood, prices in USD, each labelled with its condition_id.
         One search per condition, run in parallel, up to `pages` pages each (24 listings a page). Listings
-        whose seller gave no condition are not returned: their condition would cost a page each."""
+        whose seller gave no condition are not returned: their condition would cost a page each.
+        status_id (1 old, 2 new): only that building type. Without it old and new share each condition's
+        pages (16 Dec 2026: in Mukhiani 128 of 201 ads fetched for an old flat were new buildings)."""
         params = {"deal_types": 1, "real_estate_types": 1, "cities": 1, "currency_id": 2,
                   "urbans": urban_id, "area_from": round(area_from), "area_to": round(area_to)}
+        if status_id:
+            params["statuses"] = status_id
 
         def one_condition(condition_id):
             found, seen = [], set()
