@@ -35,3 +35,15 @@ def store(database):
         c.execute(text("TRUNCATE quotes, listings, users RESTART IDENTITY CASCADE"))
     yield s
     s.engine.dispose()
+
+
+ADVICE = {"can_price": True, "missing_required": [],
+          "missing_recommended": [{"item": "outside_photo", "message": "Add a photo of the building from outside."}],
+          "found": {"neighbourhood": "Saburtalo"}, "photos": {"sent": 1, "read": 1}, "seconds": 0.1}
+
+
+@pytest.fixture(autouse=True)
+def no_gemini(monkeypatch):
+    """No test reaches Gemini: the upload check is stood in for (a test may set its own)."""
+    from apartment_estimator import upload_check
+    monkeypatch.setattr(upload_check, "check", lambda text, paths, model=None: ADVICE)

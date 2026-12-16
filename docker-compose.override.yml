@@ -1,0 +1,8 @@
+# The Mac only (docker compose reads this file by itself): Gemini through the sign-in file of `make login`, which
+# acts as the service account apt-estimator-api. The server leaves this file out (make server-up).
+services:
+  api:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ${GCLOUD_ADC:-~/.config/gcloud-sasha/application_default_credentials.json}:/secrets/adc.json:ro

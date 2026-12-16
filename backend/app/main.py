@@ -2,6 +2,7 @@
 
     POST /quotes/link     {"url": "https://home.ss.ge/..."}                       -> 202 {"id", "status"}
     POST /quotes/upload   form: description (text), photos (1-40 image files)     -> 202 {"id", "status"}
+    POST /quotes/check    form as /quotes/upload -> what the upload lacks (required / recommended), in seconds; not priced
     GET  /quotes/usage    this month's quotes: limit, used, quotes_left, running, resets
     GET  /quotes/{id}     the job: status queued | reading | pricing | done | failed, and the quote when done
     GET  /listings        my priced flats, newest first (?limit=20&offset=0)
@@ -21,13 +22,15 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 import hashlib
+from pathlib import Path
 import re
+import tempfile
 import uuid
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
-from apartment_estimator import listing_source, myhome, quote
+from apartment_estimator import listing_source, myhome, quote, upload_check
 
 from app import auth
 from app.store import DATA, Store
@@ -35,6 +38,7 @@ from app.store import DATA, Store
 WORKERS = 4                  # quotes priced at the same time
 MONTHLY_QUOTES = 10          # per user and calendar month (UTC); failed quotes do not count (store.COUNTED)
 AT_ONCE = 2                  # per user, being priced at the same time
+MONTHLY_CHECKS = 30          # upload checks (POST /quotes/check) per user and calendar month
 MAX_PHOTOS = 40
 MAX_PHOTO_BYTES = 15_000_000
 MIN_DESCRIPTION = 30         # characters
@@ -135,15 +139,15 @@ def quote_link(body: LinkIn, user=Depends(auth.current_user)):
     return {"id": id, "status": "queued", **left(u)}
 
 
-@app.post("/quotes/upload", status_code=202)
-def quote_upload(description: str = Form(...), photos: list[UploadFile] = File(...), user=Depends(auth.current_user)):
+def read_upload(description, photos):
+    """(the description, [(extension, bytes)]) of an upload; 422 for a short text or a photo that cannot be used."""
     text = description.strip()
     if len(text) < MIN_DESCRIPTION:
         raise HTTPException(422, f"Describe the flat in at least {MIN_DESCRIPTION} characters: neighbourhood, area, "
                                  "floor, the building's floors, old or new building.")
     if not photos or len(photos) > MAX_PHOTOS:
         raise HTTPException(422, f"Send 1 to {MAX_PHOTOS} photos.")
-    images = []  # every photo checked before the quote takes a place
+    images = []
     for f in photos:
         ext = IMAGE_TYPES.get((f.content_type or "").lower())
         if not ext:
@@ -152,17 +156,59 @@ def quote_upload(description: str = Form(...), photos: list[UploadFile] = File(.
         if len(data) > MAX_PHOTO_BYTES:
             raise HTTPException(422, f"{f.filename}: a photo may be at most {MAX_PHOTO_BYTES // 1_000_000} MB.")
         images.append((ext, data))
-    id = uuid.uuid4().hex
-    u = take_place(user, id, "upload", listing="upload:" + hashlib.sha1(text.encode()).hexdigest()[:12],
-                   photos=len(images))
-    folder = UPLOADS / id
+    return text, images
+
+
+def save_photos(folder, images):
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for n, (ext, data) in enumerate(images, 1):
         path = folder / f"{n:02d}{ext}"
         path.write_bytes(data)
         paths.append(path)
-    pool.submit(_run, id, lambda progress: quote.quote_upload(text, [str(p) for p in paths], progress), text)
+    return paths
+
+
+def fingerprint(text):
+    return "upload:" + hashlib.sha1(text.encode()).hexdigest()[:12]
+
+
+@app.post("/quotes/check")
+def check_upload(description: str = Form(...), photos: list[UploadFile] = File(...), user=Depends(auth.current_user)):
+    """What an upload lacks, before it is priced: one quick Flash Lite reading (upload_check.py). Nothing is priced;
+    it does not count toward the monthly quotes, only toward MONTHLY_CHECKS."""
+    text, images = read_upload(description, photos)
+    if store.checks_this_month(user["id"]) >= MONTHLY_CHECKS:
+        raise HTTPException(429, f"You've used your {MONTHLY_CHECKS} checks this month.")
+    with tempfile.TemporaryDirectory() as folder:
+        paths = save_photos(Path(folder), images)
+        try:
+            found = upload_check.check(text, [str(p) for p in paths])
+        except Exception as e:  # the message only: no trace leaves the server
+            raise HTTPException(503, f"The check failed ({type(e).__name__}); try again.") from e
+    store.add_check(user["id"], fingerprint(text), len(images), found)
+    return {**found, "checks_left": max(MONTHLY_CHECKS - store.checks_this_month(user["id"]), 0)}
+
+
+def priced_upload(text, paths, progress):
+    """An upload's quote, with what it lacked (the check runs beside the pricing, so it adds no time)."""
+    with ThreadPoolExecutor(1) as side:
+        advice = side.submit(upload_check.check, text, [str(p) for p in paths])
+        result = quote.quote_upload(text, [str(p) for p in paths], progress)
+        try:
+            result["missing_recommended"] = advice.result(timeout=60)["missing_recommended"]
+        except Exception:  # the quote stands without the advice
+            result["missing_recommended"] = None
+    return result
+
+
+@app.post("/quotes/upload", status_code=202)
+def quote_upload(description: str = Form(...), photos: list[UploadFile] = File(...), user=Depends(auth.current_user)):
+    text, images = read_upload(description, photos)  # every photo checked before the quote takes a place
+    id = uuid.uuid4().hex
+    u = take_place(user, id, "upload", listing=fingerprint(text), photos=len(images))
+    paths = save_photos(UPLOADS / id, images)
+    pool.submit(_run, id, lambda progress: priced_upload(text, paths, progress), text)
     return {"id": id, "status": "queued", **left(u)}
 
 

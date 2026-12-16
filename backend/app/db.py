@@ -4,6 +4,7 @@ migrations (backend/migrations/); `alembic upgrade head` brings a database up to
     users     one per account: email, Argon2 hash of the password
     quotes    every quote request: who, link or upload, status, the result (counts toward the monthly limit)
     listings  one per flat a user analysed: its facts and latest price; its quotes are its history
+    upload_checks  every check of an upload before pricing (what it lacks)
 """
 import os
 
@@ -70,6 +71,17 @@ quotes = Table(
     Column("created", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("finished", DateTime(timezone=True)),
 )
+upload_checks = Table(
+    "upload_checks", metadata,                             # POST /quotes/check: what an upload lacks (30 a month)
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("listing", String(80)),                         # upload:<text fingerprint>, as in quotes.listing
+    Column("photos", Integer),
+    Column("result", Json),                                # what was found and what is missing
+    Column("created", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+Index("upload_checks_user_created", upload_checks.c.user_id, upload_checks.c.created)
+
 Index("quotes_listing", quotes.c.listing)
 Index("quotes_user_created", quotes.c.user_id, quotes.c.created)
 

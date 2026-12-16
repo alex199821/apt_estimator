@@ -2,9 +2,10 @@
 .DEFAULT_GOAL := help
 PORT ?= 8000
 GCLOUD_CONFIG ?= $(HOME)/.config/gcloud-sasha
+SERVICE_ACCOUNT ?= apt-estimator-api@sasha-ops.iam.gserviceaccount.com
 export GCLOUD_ADC ?= $(GCLOUD_CONFIG)/application_default_credentials.json
 
-.PHONY: help install test test-engine test-backend lint run login crawl build up down logs restart shell db psql
+.PHONY: help install test test-engine test-backend lint run login crawl build up down logs restart shell db psql server-up
 
 help:  ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -33,8 +34,8 @@ psql:  ## Open a SQL prompt on the database
 run: db  ## Start the API here, without Docker (http://localhost:8000/docs)
 	cd backend && uv run uvicorn app.main:app --reload --port $(PORT)
 
-login:  ## Google login for Gemini (opens the browser)
-	CLOUDSDK_CONFIG=$(GCLOUD_CONFIG) gcloud auth application-default login
+login:  ## Google login for Gemini as the service account (opens the browser; the VM needs none)
+	CLOUDSDK_CONFIG=$(GCLOUD_CONFIG) gcloud auth application-default login --impersonate-service-account $(SERVICE_ACCOUNT)
 
 crawl:  ## Fresh local copy of myhome.ge (about an hour; needed every 3 days)
 	cd engine && uv run python scripts/crawl_market.py --fresh
@@ -50,6 +51,9 @@ up:  ## Start the API in Docker (http://localhost:8000/docs)
 
 down:  ## Stop the Docker API
 	docker compose down
+
+server-up:  ## On the server: build and start without the Mac's sign-in file (the VM signs in by itself)
+	docker compose -f docker-compose.yml up -d --build --wait
 
 logs:  ## Follow the Docker API's log
 	docker compose logs -f api

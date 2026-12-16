@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.db import listings, quotes, users
+from app.db import listings, quotes, upload_checks, users
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -151,6 +151,19 @@ class Store:
             rows = c.execute(select(quotes.c.listing, n, func.min(quotes.c.created), func.max(quotes.c.created))
                              .group_by(quotes.c.listing).having(func.count() > 1).order_by(n.desc())).all()
         return [tuple(r) for r in rows]
+
+    # upload checks
+
+    def checks_this_month(self, user_id):
+        start, _ = month_bounds()
+        with self.engine.connect() as c:
+            return c.execute(select(func.count()).select_from(upload_checks).where(
+                upload_checks.c.user_id == user_id, upload_checks.c.created >= start)).scalar_one()
+
+    def add_check(self, user_id, listing, photos, result):
+        with self.engine.begin() as c:
+            c.execute(insert(upload_checks).values(user_id=user_id, listing=listing, photos=photos,
+                                                   result=json.loads(json.dumps(result, default=str)), created=now()))
 
     # listings
 

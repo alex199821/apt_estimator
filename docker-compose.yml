@@ -1,4 +1,6 @@
 # make up   (or: docker compose up -d --build)  ->  http://localhost:8000/docs
+# On the Mac docker-compose.override.yml is read as well (the Google sign-in file). On the server (Google Cloud VM)
+# only this file is used: the VM signs in as its service account by itself (make server-up).
 services:
   db:
     image: postgres:17-alpine
@@ -18,13 +20,12 @@ services:
     build: .
     image: apt-estimator-api
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"                   # this machine only (the server: through HTTPS later)
     env_file:
       - engine/.env                             # AI_MODEL, Google project and location
       - path: backend/.env                      # BACKEND_SECRET_KEY (signs login tokens)
         required: false
     environment:
-      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
       DB_HOST: db                               # the database service (outside Docker: localhost:5434)
       DB_PORT: "5432"
     depends_on:
@@ -33,7 +34,6 @@ services:
     volumes:
       - ./engine/data:/app/engine/data          # market copy, saved readings, photos (the engine writes here)
       - ./backend/data:/app/backend/data        # request log and uploaded photos
-      - ${GCLOUD_ADC:-~/.config/gcloud-sasha/application_default_credentials.json}:/secrets/adc.json:ro
     restart: unless-stopped
 
 volumes:
